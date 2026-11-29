@@ -83,6 +83,8 @@ export interface Env {
   BENCHMARK_MODE?: string;
   VISIBLE_TEXT_QUERY_V2?: string;
   AI_GATEWAY_API_KEY?: string;
+  SCOOP_AI_GATEWAY_ENABLED?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
   ALPHA_ENABLED?: string;
   ALPHA_ATTRIBUTION_SECRET?: string;
   ALPHA_FEEDBACK_ADMIN_TOKEN?: string;
@@ -149,12 +151,15 @@ export function sharesIdentity(product: { title?: string | null; model?: string 
   return shared >= 2;
 }
 
-export function verifierOptions(env: Pick<Env, 'VERIFIER_CONCURRENCY' | 'VERIFIER_PACING_MS' | 'VERIFIER_MAX_ATTEMPTS' | 'VERIFIER_STRUCTURED_OUTPUT'> & { OPENROUTER_BASE_URL?: string; PRIVACY_FALLBACK_MODEL?: string; VERIFIER_TIME_BUDGET_MS?: string }, useOpenRouter: boolean): VerifierOptions {
+export function verifierOptions(env: Pick<Env, 'VERIFIER_CONCURRENCY' | 'VERIFIER_PACING_MS' | 'VERIFIER_MAX_ATTEMPTS' | 'VERIFIER_STRUCTURED_OUTPUT' | 'SCOOP_AI_GATEWAY_ENABLED' | 'CLOUDFLARE_ACCOUNT_ID'> & { OPENROUTER_BASE_URL?: string; PRIVACY_FALLBACK_MODEL?: string; VERIFIER_TIME_BUDGET_MS?: string }, useOpenRouter: boolean): VerifierOptions {
   const concurrency = Number(env.VERIFIER_CONCURRENCY);
   const pacing = Number(env.VERIFIER_PACING_MS);
   const attempts = Number(env.VERIFIER_MAX_ATTEMPTS);
   return {
     provider: useOpenRouter ? 'openrouter' : 'gemini',
+    ...(env.SCOOP_AI_GATEWAY_ENABLED === 'true' && env.CLOUDFLARE_ACCOUNT_ID ? { gateway: {
+      accountId: env.CLOUDFLARE_ACCOUNT_ID, gatewayId: 'scoop' as const, provider: useOpenRouter ? 'openrouter' as const : 'google-ai-studio' as const,
+    } } : {}),
     ...(env.OPENROUTER_BASE_URL ? { endpoint: env.OPENROUTER_BASE_URL } : {}),
     ...(env.PRIVACY_FALLBACK_MODEL ? { privacyFallbackModel: env.PRIVACY_FALLBACK_MODEL } : {}),
     ...(Number.isFinite(Number(env.VERIFIER_TIME_BUDGET_MS)) && Number(env.VERIFIER_TIME_BUDGET_MS) > 0
@@ -2453,13 +2458,23 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
       }
       type ActiveVisionProvider = OpenRouterVisionProvider | GeminiVisionProvider | GroqVisionProvider | CloudflareVisionProvider;
       type NamedVisionProvider = { name: VisionProviderName; provider: ActiveVisionProvider };
+      const gatewayEnabled = env.SCOOP_AI_GATEWAY_ENABLED === 'true' && Boolean(env.CLOUDFLARE_ACCOUNT_ID);
       const openaiVision = env.VISION_PROVIDER === 'openrouter' ? openAIVisionCredentials(env) : null;
+      const gatewayOpenRouterEndpoint = gatewayEnabled && env.CLOUDFLARE_ACCOUNT_ID && env.OPENROUTER_API_KEY
+        ? `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/scoop/openrouter`
+        : undefined;
       const openrouter = openaiVision
-        ? { name: 'openrouter' as const, provider: new OpenRouterVisionProvider(openaiVision.key, openaiVision.model, openaiVision.endpoint) }
+        ? { name: 'openrouter' as const, provider: new OpenRouterVisionProvider(openaiVision.key, openaiVision.model, gatewayOpenRouterEndpoint ?? openaiVision.endpoint) }
         : null;
-      const gemini = env.GEMINI_API_KEY ? { name: 'gemini' as const, provider: new GeminiVisionProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL) } : null;
-      const groq38 = env.GROQ_API_KEY ? { name: 'groq-3.8' as const, provider: new GroqVisionProvider(env.GROQ_API_KEY, 'qwen/qwen3.8-27b') } : null;
-      const groq36 = env.GROQ_API_KEY ? { name: 'groq-3.6' as const, provider: new GroqVisionProvider(env.GROQ_API_KEY, 'qwen/qwen3.6-27b') } : null;
+      const gemini = env.GEMINI_API_KEY ? { name: 'gemini' as const, provider: new GeminiVisionProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL, gatewayEnabled ? {
+        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'google-ai-studio',
+      } : undefined) } : null;
+      const groq38 = env.GROQ_API_KEY ? { name: 'groq-3.8' as const, provider: new GroqVisionProvider(env.GROQ_API_KEY, 'qwen/qwen3.8-27b', gatewayEnabled ? {
+        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'groq',
+      } : undefined) } : null;
+      const groq36 = env.GROQ_API_KEY ? { name: 'groq-3.6' as const, provider: new GroqVisionProvider(env.GROQ_API_KEY, 'qwen/qwen3.6-27b', gatewayEnabled ? {
+        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'groq',
+      } : undefined) } : null;
       const cloudflare = env.AI ? { name: 'cloudflare' as const, provider: new CloudflareVisionProvider(env.AI) } : null;
       const preferred: Array<NamedVisionProvider | null> = env.VISION_PROVIDER === 'openrouter'
         ? [openrouter, gemini, cloudflare, groq38, groq36]

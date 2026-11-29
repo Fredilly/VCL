@@ -3,6 +3,7 @@ import { VisionProviderError, type VisionFailureReason } from './gemini-vision.j
 import { FIELD_CONFIDENCE_PROMPT, nearbyPrompt, normalizeNearbyObservation } from './frame-evidence-prompt.js';
 import { clickedObjectPrompt, normalizeTargetBox, selectionTargetPrompt, type SelectionPoint } from './selection-target.js';
 import { OCR_PROMPT, normalizeOcrEvidence, type OcrEvidence } from './ocr-evidence.js';
+import { aiGatewayHeaders } from './ai-gateway.js';
 
 export const DEFAULT_OPENROUTER_MODEL = 'google/gemini-2.5-flash-lite';
 export const DEFAULT_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
@@ -79,8 +80,9 @@ export class OpenRouterVisionProvider implements VisionProvider {
       response = await fetch(this.endpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json',
+          ...(this.endpoint.includes('.ai.cloudflare.com/v1/')
+            ? aiGatewayHeaders(this.apiKey, 'openrouter')
+            : { 'Authorization': `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' }),
           'HTTP-Referer': 'https://scoop.article6.org',
           'X-Title': 'Scoop',
         },
