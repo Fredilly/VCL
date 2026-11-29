@@ -104,6 +104,10 @@ export type ScoopLearningRecord = {
   verification_cost_usd: number;
   commerce_calls: Record<string, number>;
   verified_canonical_key: string | null;
+  /** What the click actually decided: scores, rejects, shortlist and the products
+   * it returned. Without this a click teaches the system nothing, and the same
+   * roster has to be re-derived from scratch next time. */
+  decision?: unknown;
   created_at: string;
 };
 
@@ -322,7 +326,10 @@ export class FeedbackLedger {
     // retrying already-applied ALTER TABLE migrations on normal requests.
     this.sql.exec('CREATE TABLE IF NOT EXISTS _feedback_schema_migrations (version INTEGER PRIMARY KEY)');
     const version = Array.from(this.sql.exec('SELECT version FROM _feedback_schema_migrations WHERE version = 1 LIMIT 1')).length;
-    if (version) return;
+    if (version) {
+      this.migrateDecisionColumn();
+      return;
+    }
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS result_context (
         event_id TEXT NOT NULL,
@@ -359,6 +366,7 @@ export class FeedbackLedger {
         updated_at TEXT NOT NULL,
         PRIMARY KEY (evidence_key, candidate_key)
       );
+      INSERT OR IGNORE INTO _feedback_schema_migrations (version) VALUES (2);
       CREATE TABLE IF NOT EXISTS feedback_review (
         event_id TEXT NOT NULL,
         result_id TEXT NOT NULL,
@@ -392,6 +400,7 @@ export class FeedbackLedger {
         verification_cost_usd REAL NOT NULL,
         commerce_calls_json TEXT NOT NULL,
         verified_canonical_key TEXT,
+        decision_json TEXT,
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_feedback_event ON feedback(event_id);
@@ -459,6 +468,13 @@ export class FeedbackLedger {
     }
   }
 
+  private migrateDecisionColumn(): void {
+    const applied = Array.from(this.sql.exec('SELECT version FROM _feedback_schema_migrations WHERE version = 2 LIMIT 1')).length;
+    if (applied) return;
+    this.sql.exec('ALTER TABLE scoop_learning ADD COLUMN decision_json TEXT');
+    this.sql.exec('INSERT INTO _feedback_schema_migrations (version) VALUES (2)');
+  }
+
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (request.method !== 'POST') return Response.json({ error: 'Not found' }, { status: 404 });
@@ -475,8 +491,8 @@ export class FeedbackLedger {
         `INSERT INTO scoop_learning (
           event_id, session_id, platform, content_ref, timestamp_ms, state, evidence_key, category, subcategory, brand, model, color, material,
           visible_text_json, logos_markings_json, distinctive_features_json, shape_silhouette_json, style_attributes_json,
-          vision_model, latency_ms, verification_cost_usd, commerce_calls_json, verified_canonical_key, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          vision_model, latency_ms, verification_cost_usd, commerce_calls_json, verified_canonical_key, decision_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(event_id) DO UPDATE SET
           platform=excluded.platform, content_ref=excluded.content_ref, timestamp_ms=excluded.timestamp_ms,
           state=excluded.state, evidence_key=excluded.evidence_key, category=excluded.category, subcategory=excluded.subcategory,
@@ -485,7 +501,8 @@ export class FeedbackLedger {
           distinctive_features_json=excluded.distinctive_features_json, shape_silhouette_json=excluded.shape_silhouette_json,
           style_attributes_json=excluded.style_attributes_json, vision_model=excluded.vision_model,
           latency_ms=excluded.latency_ms, verification_cost_usd=excluded.verification_cost_usd,
-          commerce_calls_json=excluded.commerce_calls_json, verified_canonical_key=excluded.verified_canonical_key`,
+          commerce_calls_json=excluded.commerce_calls_json, verified_canonical_key=excluded.verified_canonical_key,
+          decision_json=excluded.decision_json`,
         eventId, value.session_id ? bounded(value.session_id, 160) : null,
         value.platform ? bounded(value.platform, 40) : null,
         value.content_ref ? bounded(value.content_ref, 180) : null,
@@ -498,6 +515,7 @@ export class FeedbackLedger {
         value.vision_model ? bounded(value.vision_model, 120) : null, Math.max(0, Math.floor(Number(value.latency_ms) || 0)),
         Math.max(0, Number(value.verification_cost_usd) || 0), JSON.stringify(calls),
         value.verified_canonical_key ? bounded(value.verified_canonical_key, 220) : null,
+        value.decision === undefined ? null : JSON.stringify(value.decision).slice(0, 20_000),
         bounded(value.created_at, 40) || new Date().toISOString(),
       );
       return Response.json({ accepted: true });

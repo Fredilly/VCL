@@ -25,6 +25,9 @@ export async function persistAlphaLearning(input: {
   verification_usage?: unknown;
   commerce_calls?: unknown;
   verified_canonical_key?: string | null;
+  /** The click's decision, scores and returned products: the record that lets the
+   * next click on this roster start from evidence instead of from scratch. */
+  decision?: unknown;
   context?: {
     platform?: string | null;
     content_ref?: string | null;
@@ -69,6 +72,7 @@ export async function persistAlphaLearning(input: {
       verification_cost_usd: Math.max(0, Number(usage.cost_usd) || 0),
       commerce_calls: calls,
       verified_canonical_key: input.verified_canonical_key ?? null,
+      decision: input.decision,
       created_at: createdAt,
     }),
     ...input.products.map((product) => persistFeedbackContext(input.env, {

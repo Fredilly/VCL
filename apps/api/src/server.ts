@@ -3352,6 +3352,22 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
         query: resolved.query,
         verification_usage: resolved.cost_usage?.verification_usage,
         commerce_calls: resolved.cost_usage?.commerce_calls,
+        decision: sameVideoVisualCheck ? {
+          reason: sameVideoVisualCheck.decision?.reason ?? null,
+          canonical_key: sameVideoVisualCheck.decision?.canonical_key ?? null,
+          compared: sameVideoVisualCheck.compared,
+          family: sameVideoVisualCheck.retrieval?.family_stage ?? null,
+          shortlist: sameVideoVisualCheck.retrieval?.coverage?.preview ?? null,
+          top_scores: sameVideoVisualCheck.top_scores ?? null,
+          rejected: sameVideoVisualCheck.rejected ?? null,
+          contradictions: sameVideoVisualCheck.contradictions ?? null,
+          returned: resolved.products.slice(0, 12).map((product) => ({
+            id: product.id,
+            class: product.result_class,
+            provenance: product.provenance ?? null,
+            price: product.price ?? null,
+          })),
+        } : undefined,
         context: {
           platform: context?.platform ?? null,
           content_ref: contentRef,
