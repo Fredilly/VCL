@@ -2113,6 +2113,18 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
 export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
   const path = new URL(request.url).pathname;
+  // TEMPORARY: is the feedback ledger actually receiving decision records? Returns a
+  // count only — no titles, no URLs — and is removed as soon as it has answered.
+  if (path === '/__ledger/count') {
+    const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
+    if (!stub) return jsonResponse({ count: null, reason: 'no binding' });
+    const response = await stub.fetch('https://feedback-ledger/decisions', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit: 500 }),
+    });
+    const body = await response.json() as { decisions?: unknown[] };
+    return jsonResponse({ count: (body.decisions ?? []).length });
+  }
+
   if (request.method === 'GET' && path === '/health') {
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
   }
