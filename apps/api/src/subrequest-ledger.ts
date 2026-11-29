@@ -28,11 +28,11 @@ export type SubrequestLedger = {
 
 const KINDS: SubrequestKind[] = ['page', 'image', 'redirect', 'model', 'commerce'];
 
-/** A 34-row partner roster needs one image fetch per row, plus model batches,
- * page metadata and the commerce fan-out. Measured on a real Bagholic click, the old
- * 44 refused 68 requests and left most rows uncompared. 60 is the paid-plan headroom;
- * the platform still enforces its own hard ceiling below this. */
-export const DEFAULT_SUBREQUEST_LIMIT = 60;
+/** A 34-row partner roster needs one image fetch per row, a second pass for the
+ * families that survive narrowing, one proxy hop for the CDN-blocked rows, model
+ * batches and page metadata. Measured: 60 still refused 20-29 reservations and left
+ * a click at six comparisons. 96 leaves the commerce fan-out room to run. */
+export const DEFAULT_SUBREQUEST_LIMIT = 96;
 
 export function createSubrequestLedger(limit = DEFAULT_SUBREQUEST_LIMIT): SubrequestLedger {
   const cap = Number.isFinite(limit) && limit > 0 ? Math.trunc(limit) : DEFAULT_SUBREQUEST_LIMIT;
