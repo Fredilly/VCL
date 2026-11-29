@@ -1,0 +1,27 @@
+name: exposure-audit
+
+# Read-only: count requests to the removed diagnostic path, by country and client IP,
+# over the window it existed. No writes, no secrets beyond the Cloudflare token.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Query zone analytics for the path
+        run: |
+          set -uo pipefail
+          query='query($account:String!,$since:Time!,$until:Time!){viewer{accounts(filter:{accountTag:$account}){httpRequestsAdaptiveGroups(limit:100,filter:{clientRequestPath:"/__ledger/count",datetime_geq:$since,datetime_leq:$until}){count dimensions{clientRequestPath clientCountryName clientIP edgeResponseStatus}}}}}'
+          curl -sS https://api.cloudflare.com/client/v4/graphql \
+            -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' \
+            -d "$(node -e 'console.log(JSON.stringify({query:process.argv[1],variables:{account:process.env.CF_ACCOUNT,since:"2026-11-29T15:40:00Z",until:"2026-11-29T17:30:00Z"}}))' "$query")" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{try{const p=JSON.parse(s);const g=p?.data?.viewer?.accounts?.[0]?.httpRequestsAdaptiveGroups??[];console.log("GROUPS "+g.length);for(const x of g)console.log(JSON.stringify(x));if(p.errors)console.log("ERRORS "+JSON.stringify(p.errors).slice(0,400))}catch(e){console.log("RAW "+s.slice(0,400))}})'
