@@ -966,6 +966,11 @@ type SameVideoVisualCheck = {
     image_hosts?: Record<string, number>;
   };
   comparisons?: Record<string, ImageComparison>;
+  /** The ranked comparisons this click actually produced, for calibration. */
+  top_scores?: { t: string; s: number; c: number }[];
+  /** Rejections by reason, and how many rows the gates turned away. */
+  rejected?: number;
+  contradictions?: Record<string, number>;
   /** The head-to-head round, when one ran: how many rivals, and how it ended. */
   head_to_head?: { rivals: number; outcome: SameVideoReuseDecision['reason']; comparisons: Record<string, ImageComparison> };
   decision: SameVideoReuseDecision;
@@ -1604,6 +1609,10 @@ async function confirmSameVideoReuseWithImage(
       }, {} as Record<string, number>),
       ...(familyStage ? { family_stage: familyStage } : {}) },
     comparisons: Object.fromEntries(comparisons),
+    top_scores: [...comparisons].map(([key, comparison]) => ({
+      t: String(shortlisted.find((row) => row.identity.canonical_key === key)?.identity.model ?? key).slice(0, 56),
+      s: comparison.similarity, c: comparison.confidence,
+    })).sort((a, b) => b.s - a.s).slice(0, 8),
     ...(headToHead ? { head_to_head: headToHead } : {}),
     compared: shortlistCost + images.compared + (retryVerification?.compared ?? 0) + roundCompared,
     failures: images.failures + (retryVerification?.failures ?? 0),
@@ -3059,8 +3068,9 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
             compared: sameVideoVisualCheck.compared + crossVideoVisualCheck.compared,
             image_failures: sameVideoVisualCheck.failures + crossVideoVisualCheck.failures,
             image_failure_reasons: { ...sameVideoVisualCheck.failure_reasons, ...crossVideoVisualCheck.failure_reasons },
-            rejected: 0,
-            contradictions: {},
+            rejected: sameVideoVisualCheck.rejected ?? 0,
+            contradictions: sameVideoVisualCheck.contradictions ?? {},
+            top_scores: sameVideoVisualCheck.top_scores ?? [],
           },
           cost_usage: {
             commerce_calls: refreshed.commerce_calls,
