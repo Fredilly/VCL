@@ -2121,10 +2121,21 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') ?? '40')));
     const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
     if (!stub) return jsonResponse({ error: 'no ledger binding' }, 500);
-    const response = await stub.fetch('https://feedback-ledger/decisions', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit }),
-    });
-    const body = await response.json() as { decisions?: Record<string, unknown>[] };
+    let raw: string;
+    try {
+      const response = await stub.fetch('https://feedback-ledger/decisions', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit }),
+      });
+      raw = await response.text();
+    } catch (error) {
+      return jsonResponse({ error: String(error).slice(0, 200) }, 500);
+    }
+    let body: { decisions?: Record<string, unknown>[] };
+    try {
+      body = JSON.parse(raw) as { decisions?: Record<string, unknown>[] };
+    } catch {
+      return jsonResponse({ error: 'ledger returned non-json', raw: raw.slice(0, 300) }, 500);
+    }
     const rows = (body.decisions ?? []).map((row) => {
       let decision: unknown = null;
       try { decision = row.decision_json ? JSON.parse(String(row.decision_json)) : null; } catch { decision = null; }
