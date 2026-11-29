@@ -158,6 +158,18 @@ async function fetchImage(url: string, failure: (reason: string) => void, budget
       await new Promise((resolve) => setTimeout(resolve, 200));
       response = await fetch(url, asBrowser(url));
     }
+    // A Cloudflare-fronted storefront can answer another Cloudflare Worker with 522
+    // while serving the same URL to everyone else (measured: every roster host that
+    // failed here answers 200 from a normal client). One public image proxy hop
+    // recovers those rows; it carries no user data, only a public product photo.
+    if (blocked(response.status) && safeImageUrl(url)) {
+      await response.body?.cancel();
+      if (budget.ledger && !budget.ledger.reserve('image')) { failure('subrequest_budget'); return null; }
+      if (!reserve(budget)) { failure('image_budget'); return null; }
+      failure('image_proxy');
+      response = await fetch(`https://wsrv.nl/?url=${encodeURIComponent(url)}&output=jpg`, plain());
+    }
+    if (blocked(response.status)) failure('image_host_blocked');
     for (let hop = 0; response.status >= 300 && response.status < 400 && hop < 2; hop++) {
       const location = response.headers.get('location');
       await response.body?.cancel();
