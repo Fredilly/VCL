@@ -221,6 +221,13 @@ export async function persistScoopLearningRecord(env: FeedbackLedgerEnv, record:
   await postJson(env, '/scoop', record);
 }
 
+/** Recent decision records, joined to how many user feedback events landed on each:
+ * the surface calibration and per-family precision are read from. */
+export async function fetchDecisionRecords(env: FeedbackLedgerEnv, limit = 100): Promise<Record<string, unknown>[]> {
+  const result = await postJson<{ decisions?: Record<string, unknown>[] }>(env, '/decisions', { limit });
+  return result?.decisions ?? [];
+}
+
 export async function persistFeedback(env: FeedbackLedgerEnv, value: unknown): Promise<UserFeedback> {
   const feedback = normalizeUserFeedback(value);
   const result = await postJson<{ feedback?: UserFeedback }>(env, '/feedback', feedback);
@@ -707,6 +714,19 @@ export class FeedbackLedger {
         });
       }
       return Response.json({ penalties });
+    }
+
+    if (path === '/decisions') {
+      const body = await request.json().catch(() => ({})) as { limit?: unknown };
+      const limit = Math.min(500, Math.max(1, Math.trunc(Number(body.limit) || 100)));
+      const decisions = this.rows(`
+        SELECT l.event_id, l.content_ref, l.timestamp_ms, l.state, l.verified_canonical_key,
+               l.latency_ms, l.verification_cost_usd, l.decision_json, l.created_at,
+               (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count
+        FROM scoop_learning l
+        ORDER BY l.created_at DESC
+        LIMIT ?`, limit);
+      return Response.json({ decisions });
     }
 
     if (path === '/report') {
