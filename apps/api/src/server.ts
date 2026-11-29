@@ -1220,10 +1220,15 @@ async function confirmSameVideoReuseWithImage(
     }
   }
   if (shortlisted.length > ROSTER_VISUAL_CANDIDATE_LIMIT) {
+    // An abstention still has to say what reached the ceiling, or a click that was
+    // never compared looks the same as one the verifier rejected.
     return {
       ...empty,
       decision: { ...noDecision, reason: 'roster_exceeds_visual_budget' },
-      retrieval: { ...retrieval, truncated: true, ...(familyStage ? { family_stage: familyStage } : {}) },
+      retrieval: { ...retrieval, truncated: true,
+        coverage: { shortlisted: shortlisted.length, comparable_rows: shortlisted.length, compared: 0, skipped: {},
+          preview: shortlisted.slice(0, 12).map((row) => ({ t: String(row.identity.model ?? '').slice(0, 64), s: null })) },
+        ...(familyStage ? { family_stage: familyStage } : {}) },
     };
   }
   const neededSlots = shortlisted.length * 3 + Math.ceil(shortlisted.length / 6);

@@ -127,6 +127,15 @@ function safeOrigin(target: string): string | null {
 
 async function fetchImage(url: string, failure: (reason: string) => void, budget: ImageRequestBudget): Promise<Image | null> {
   if (!safeImageUrl(url) && !isLocalReference(url, budget)) { failure('image_url'); return null; }
+  // One fetch per distinct URL per click, including remembered misses: the same row
+  // appears in the family round and the shortlist round, and paying twice for it is
+  // what starved the ledger on a real roster.
+  const cache = budget.ledger?.imageCache;
+  if (cache?.has(url)) {
+    const hit = cache.get(url) ?? null;
+    if (!hit) failure('image_cached_failure');
+    return hit;
+  }
   if (budget.ledger && !budget.ledger.reserve('image')) { failure('subrequest_budget'); return null; }
   if (budget.fetches) {
     if (budget.fetches.remaining <= 0) { failure('image_budget'); return null; }
@@ -199,8 +208,11 @@ async function fetchImage(url: string, failure: (reason: string) => void, budget
     if (!size) { failure('image_empty'); return null; }
     let binary = '';
     for (const chunk of chunks) for (let i = 0; i < chunk.length; i += 32768) binary += String.fromCharCode(...chunk.subarray(i, i + 32768));
-    return { mimeType, data: btoa(binary) };
+    const image = { mimeType, data: btoa(binary) };
+    if (cache) cache.set(url, image);
+    return image;
   } catch (error) {
+    if (cache) cache.set(url, null);
     failure(error instanceof Error && error.name === 'TimeoutError' ? 'image_timeout' : 'image_fetch');
     // No images, URLs or keys in logs; this distinguishes runtime failures from model failures.
     console.warn('Candidate image fetch failed', error instanceof Error ? {
