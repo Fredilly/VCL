@@ -28,6 +28,15 @@ export async function persistAlphaLearning(input: {
   /** The click's decision, scores and returned products: the record that lets the
    * next click on this roster start from evidence instead of from scratch. */
   decision?: unknown;
+  routing?: {
+    mode: 'router' | 'fabric';
+    commerce_action: 'SKIP' | 'SEARCH_NORMAL' | 'SEARCH_BROAD';
+    verification_action: 'LIGHT' | 'FULL';
+    multiframe_action: 'NO' | 'ESCALATE';
+    canonical_retrieval_action: 'TEXT' | 'MODEL' | 'STRUCTURED' | 'HYBRID' | 'SKIP';
+    failed: boolean;
+    latency_ms: number;
+  } | null;
   context?: {
     platform?: string | null;
     content_ref?: string | null;
@@ -72,7 +81,7 @@ export async function persistAlphaLearning(input: {
       verification_cost_usd: Math.max(0, Number(usage.cost_usd) || 0),
       commerce_calls: calls,
       verified_canonical_key: input.verified_canonical_key ?? null,
-      decision: input.decision,
+      decision: input.routing ? { product_memory_evidence: input.decision ?? null, routing: input.routing } : input.decision,
       created_at: createdAt,
     }),
     ...input.products.map((product) => persistFeedbackContext(input.env, {

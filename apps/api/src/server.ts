@@ -20,7 +20,6 @@ import { resolveEtsyCredentials, type EtsyCredentials } from './etsy-credentials
 import { SerpApiCommerceProvider } from './serpapi-commerce.js';
 import { BraveCommerceProvider } from './brave-commerce.js';
 import { resolveBraveCredentials } from './brave-credentials.js';
-import { processHermesExperimentCallback } from './autonomous-loop.js';
 import { ScoopAutonomousWorkflow } from './workflow-entry.js';
 export { ScoopAutonomousWorkflow };
 import { routeWithJev, routerInput, type CanonicalRetrievalAction, type JevRouterTelemetry } from './jev-router.js';
@@ -62,10 +61,6 @@ export interface Env {
   AUTONOMOUS_LOOP_WORKFLOW?: { create(options: { id: string; params: unknown }): Promise<unknown> };
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
-  HERMES_AUTOMATION_ENDPOINT?: string;
-  HERMES_AUTOMATION_TOKEN?: string;
-  AUTONOMOUS_LOOP_EXPERIMENTS_ENABLED?: string;
-  AUTONOMOUS_LOOP_BENCHMARK_READY?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_API_TOKEN?: string;
   GEMINI_API_KEY?: string;
@@ -2163,10 +2158,6 @@ export default { async scheduled(controller: { scheduledTime: number; cron: stri
   if (request.method === 'GET' && path === '/health') {
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
   }
-  if (request.method === 'POST' && path === '/internal/autonomous-loop/hermes-result') {
-    try { return await processHermesExperimentCallback(env, request); }
-    catch (error) { logSafeError(error); return jsonResponse({ error: 'Experiment result unavailable' }, 503); }
-  }
   if (request.method === 'GET' && path === '/alpha/status') {
     if (!alphaInviteRequired(env)) return jsonResponse({ required: false, active: true });
     const active = await authorizeAlphaRequest(env, request);
@@ -2174,6 +2165,15 @@ export default { async scheduled(controller: { scheduledTime: number; cron: stri
   }
   if (request.method === 'GET' && path === '/admin/status') {
     return jsonResponse(await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? ''));
+  }
+  if (request.method === 'GET' && path === '/admin/learning-loop/report') {
+    const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
+    if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
+    if (!stub) return jsonResponse({ error: 'Learning ledger unavailable' }, 503);
+    const response = await stub.fetch('https://feedback-ledger/automation-history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit: 24 }) });
+    if (!response.ok) return jsonResponse({ error: 'Learning report unavailable' }, 503);
+    return jsonResponse(await response.json());
   }
   if (request.method === 'GET' && /^\/product-reference\/[a-f0-9]{64}$/.test(path)) {
     const image = await learningImage(env, path.split('/').pop()!, true).catch(() => null);
@@ -3161,6 +3161,15 @@ export default { async scheduled(controller: { scheduledTime: number; cron: stri
           verification_usage: sameVideoVisualCheck.usage ?? crossVideoVisualCheck.usage,
           commerce_calls: refreshed.commerce_calls,
           verified_canonical_key: verifiedMapping.canonical_key ?? null,
+          routing: routing && routing.telemetry ? {
+            mode: routing.telemetry.request_schema_version === 'jev-fabric-v1' ? 'fabric' : 'router',
+            commerce_action: routing.commerce_action,
+            verification_action: routing.verification_action,
+            multiframe_action: routing.telemetry.multiframe_action,
+            canonical_retrieval_action: routing.canonical_retrieval_action ?? 'HYBRID',
+            failed: routing.telemetry.failed,
+            latency_ms: routing.telemetry.latency_ms,
+          } : null,
           context: {
             platform: context?.platform ?? null,
             content_ref: contentRef,
@@ -3490,6 +3499,15 @@ export default { async scheduled(controller: { scheduledTime: number; cron: stri
             price: product.price ?? null,
           })),
         } : undefined,
+        routing: routing && routing.telemetry ? {
+          mode: routing.telemetry.request_schema_version === 'jev-fabric-v1' ? 'fabric' : 'router',
+          commerce_action: routing.commerce_action,
+          verification_action: routing.verification_action,
+          multiframe_action: routing.telemetry.multiframe_action,
+          canonical_retrieval_action: routing.canonical_retrieval_action ?? 'HYBRID',
+          failed: routing.telemetry.failed,
+          latency_ms: routing.telemetry.latency_ms,
+        } : null,
         context: {
           platform: context?.platform ?? null,
           content_ref: contentRef,
