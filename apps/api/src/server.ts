@@ -102,6 +102,7 @@ export interface Env {
   VERIFIER_CONCURRENCY?: string;
   VERIFIER_PACING_MS?: string;
   VERIFIER_MAX_ATTEMPTS?: string;
+  FAMILY_STRICT_SIMILARITY?: string;
   /** 'false' turns off schema-enforced verifier output (OpenRouter). Default on. */
   VERIFIER_STRUCTURED_OUTPUT?: string;
   /** Alpha display policy: never label an item EXACT until independently measured. */
@@ -1124,9 +1125,14 @@ async function confirmSameVideoReuseWithImage(
     // round that is merely "less unconfident" than the others is not evidence for
     // dropping the families it never looked at properly: in that case the whole
     // roster is compared, or the click abstains on the ceiling above.
+    // The gate is a property of the verifier's scale, not of the product. Measured on
+    // this roster: gemini-3.5-flash-lite tops out at 0.82 on a genuine match, so the
+    // 0.9 default never fires and every click fell through to the no-narrowing path.
+    // Keep 0.9 as the default and calibrate per model through the environment.
+    const strictSimilarity = Number(env.FAMILY_STRICT_SIMILARITY ?? '') || .9;
     const strictFamily = [...familyComparisons.values()].some((comparison) =>
       Number.isFinite(comparison.similarity) && Number.isFinite(comparison.confidence)
-      && comparison.similarity >= .9 && comparison.confidence >= .9);
+      && comparison.similarity >= strictSimilarity && comparison.confidence >= .9);
     if (strictFamily) {
       const advancing = advancingRosterFamilies({ candidates: representatives.map(({ candidate }) => candidate), comparisons: familyComparisons });
       // Best evidence per family, used to rank the variants that survive the cap.
