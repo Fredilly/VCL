@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseExperiment, completedHour, correlateHour, detectAnomalies, fetchGatewayHourly, fetchGatewayLogMetadata, runHourlyAnalysis } from '../dist/src/autonomous-loop.js';
+import { completedHour, correlateHour, detectAnomalies, fetchGatewayHourly, fetchGatewayLogMetadata, runHourlyAnalysis } from '../dist/src/autonomous-loop.js';
 
 test('completedHour uses only the prior closed UTC hour', () => {
   assert.deepEqual(completedHour(Date.parse('2026-11-29T10:42:00Z')), {
@@ -52,15 +52,13 @@ test('gateway log collector is bounded and only calls metadata list endpoint', a
   assert.equal(request.url.searchParams.get('filters').includes('created_at'), true);
 });
 
-test('anomalies are thresholded and experiments fail closed without budget, feedback, or benchmark pass', () => {
+test('anomalies are thresholded for error, latency and cost signals', () => {
   const baseline = Array.from({ length: 8 }, () => ({ totals: { cost_usd: 0.1, errors: 0, gateway_requests: 30, p95_latency_ms: 1_000 }, scoop: { decisions: 12 } }));
   const current = { hour: 'hour', totals: { cost_usd: 2, errors: 8, gateway_requests: 30, p95_latency_ms: 8_000 }, scoop: { decisions: 3 } };
   const anomalies = detectAnomalies(current, baseline);
   assert.equal(anomalies.some((a) => a.severity === 'critical'), true);
   assert.equal(anomalies.some((a) => a.key.startsWith('gateway-latency:')), true);
-  assert.equal(chooseExperiment({ anomalies, feedbackCount: 40, benchmarkPass: false, dailyBudgetRemaining: 2, maxExperimentUsd: 0.5 }).allowed, false);
-  assert.equal(chooseExperiment({ anomalies, feedbackCount: 40, benchmarkPass: true, dailyBudgetRemaining: 0, maxExperimentUsd: 0.5 }).allowed, false);
-  assert.equal(chooseExperiment({ anomalies, feedbackCount: 2, benchmarkPass: true, dailyBudgetRemaining: 2, maxExperimentUsd: 0.5 }).allowed, false);
+  assert.equal(anomalies.some((a) => a.key.startsWith('gateway-cost:')), true);
 });
 
 test('hour is idempotent and no-op when autonomous loop is disabled', async () => {

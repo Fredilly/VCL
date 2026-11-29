@@ -20,6 +20,7 @@ import { resolveEtsyCredentials, type EtsyCredentials } from './etsy-credentials
 import { SerpApiCommerceProvider } from './serpapi-commerce.js';
 import { BraveCommerceProvider } from './brave-commerce.js';
 import { resolveBraveCredentials } from './brave-credentials.js';
+import { processHermesExperimentCallback } from './autonomous-loop.js';
 import { ScoopAutonomousWorkflow } from './workflow-entry.js';
 export { ScoopAutonomousWorkflow };
 import { routeWithJev, routerInput, type CanonicalRetrievalAction, type JevRouterTelemetry } from './jev-router.js';
@@ -61,6 +62,10 @@ export interface Env {
   AUTONOMOUS_LOOP_WORKFLOW?: { create(options: { id: string; params: unknown }): Promise<unknown> };
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
+  HERMES_AUTOMATION_ENDPOINT?: string;
+  HERMES_AUTOMATION_TOKEN?: string;
+  AUTONOMOUS_LOOP_EXPERIMENTS_ENABLED?: string;
+  AUTONOMOUS_LOOP_BENCHMARK_READY?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_API_TOKEN?: string;
   GEMINI_API_KEY?: string;
@@ -2157,6 +2162,10 @@ export default { async scheduled(controller: { scheduledTime: number; cron: stri
   const path = new URL(request.url).pathname;
   if (request.method === 'GET' && path === '/health') {
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
+  }
+  if (request.method === 'POST' && path === '/internal/autonomous-loop/hermes-result') {
+    try { return await processHermesExperimentCallback(env, request); }
+    catch (error) { logSafeError(error); return jsonResponse({ error: 'Experiment result unavailable' }, 503); }
   }
   if (request.method === 'GET' && path === '/alpha/status') {
     if (!alphaInviteRequired(env)) return jsonResponse({ required: false, active: true });

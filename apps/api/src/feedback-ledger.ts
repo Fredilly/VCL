@@ -368,6 +368,7 @@ export class FeedbackLedger {
       this.migrateDecisionColumn();
       this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_hourly (hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL, experiment_json TEXT NOT NULL, created_at TEXT NOT NULL)`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_alert (alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, claimed_at TEXT, sent_at TEXT)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_experiment (experiment_id TEXT PRIMARY KEY, day TEXT NOT NULL, status TEXT NOT NULL, reserved_usd REAL NOT NULL, spend_usd REAL NOT NULL DEFAULT 0, hypothesis_json TEXT NOT NULL, result_json TEXT, pr_url TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
       return;
     }
     this.sql.exec(`
@@ -376,6 +377,7 @@ export class FeedbackLedger {
         experiment_json TEXT NOT NULL, created_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS autonomous_alert (alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, claimed_at TEXT, sent_at TEXT);
+      CREATE TABLE IF NOT EXISTS autonomous_experiment (experiment_id TEXT PRIMARY KEY, day TEXT NOT NULL, status TEXT NOT NULL, reserved_usd REAL NOT NULL, spend_usd REAL NOT NULL DEFAULT 0, hypothesis_json TEXT NOT NULL, result_json TEXT, pr_url TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS result_context (
         event_id TEXT NOT NULL,
         session_id TEXT,
@@ -767,7 +769,11 @@ export class FeedbackLedger {
       const where = hasWindow ? 'WHERE l.created_at >= ? AND l.created_at < ?' : '';
       const bindings = hasWindow ? [body.since, body.until, limit] : [limit];
       const select = body.summary_only === true
-        ? `SELECT l.state, l.latency_ms, l.verification_cost_usd, l.created_at, (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`
+        ? `SELECT l.state, l.latency_ms, l.verification_cost_usd, l.created_at,
+             (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count,
+             (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id AND f.feedback_type IN ('wrong_item','wrong_category','not_similar')) AS wrong_feedback_count,
+             (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id AND f.feedback_type IN ('correct_match','useful')) AS correct_feedback_count
+           FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`
         : `SELECT l.event_id, l.content_ref, l.timestamp_ms, l.state, l.verified_canonical_key,
                l.latency_ms, l.verification_cost_usd, l.decision_json, l.created_at,
                (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count
@@ -802,6 +808,47 @@ export class FeedbackLedger {
       if (path === '/automation-alert-sent') this.sql.exec('UPDATE autonomous_alert SET status=?, sent_at=? WHERE alert_key=? AND status=?', 'sent', now, body.key, 'claimed');
       else this.sql.exec('UPDATE autonomous_alert SET status=?, claimed_at=NULL WHERE alert_key=? AND status=?', 'pending', body.key, 'claimed');
       return Response.json({ updated: true });
+    }
+
+    if (path === '/automation-experiment-status') {
+      const body = await request.json().catch(() => ({})) as { day?: unknown };
+      if (typeof body.day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(body.day)) return Response.json({ error: 'invalid day' }, { status: 400 });
+      const rows = this.rows('SELECT experiment_id,status,reserved_usd,spend_usd FROM autonomous_experiment WHERE day=?', body.day);
+      const activeStatuses = ['reserved','running','validating','validated','awaiting-approval'];
+      const spent = rows.reduce((sum, row) => sum + (activeStatuses.includes(String(row.status)) ? Number(row.reserved_usd ?? 0) : Number(row.spend_usd ?? 0)), 0);
+      return Response.json({ rows, active_count: rows.filter((row) => activeStatuses.includes(String(row.status))).length, submitted_today: rows.length > 0, spent_usd: spent });
+    }
+
+    if (path === '/automation-experiment-reserve') {
+      const body = await request.json().catch(() => null) as any;
+      if (!body || !/^scoop-exp-\d{8}$/.test(String(body.experiment_id)) || !/^\d{4}-\d\d-\d\d$/.test(String(body.day)) || !body.hypothesis || typeof body.hypothesis !== 'object' || Array.isArray(body.hypothesis)) return Response.json({ error: 'invalid experiment reservation' }, { status: 400 });
+      const cap = Number(body.reserved_usd); const daily = Number(body.daily_budget_usd);
+      if (!Number.isFinite(cap) || !Number.isFinite(daily) || cap <= 0 || cap > daily || cap > 2 || daily > 5) return Response.json({ error: 'experiment budget exceeds hard limit' }, { status: 400 });
+      const rows = this.rows('SELECT experiment_id,status,reserved_usd,spend_usd FROM autonomous_experiment WHERE day=?', body.day);
+      if (rows.length) {
+        const existing = rows[0];
+        if (String(existing.experiment_id) === body.experiment_id && ['reserved','running'].includes(String(existing.status))) return Response.json({ reserved: true, existing: true, experiment_id: existing.experiment_id, reserved_usd: Number(existing.reserved_usd) });
+        return Response.json({ reserved: false, reason: 'one experiment per UTC day limit reached' });
+      }
+      const now = new Date().toISOString();
+      this.sql.exec('INSERT INTO autonomous_experiment(experiment_id,day,status,reserved_usd,hypothesis_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', String(body.experiment_id), String(body.day), 'reserved', cap, JSON.stringify(body.hypothesis).slice(0, 20_000), now, now);
+      return Response.json({ reserved: true, experiment_id: body.experiment_id, reserved_usd: cap });
+    }
+
+    if (path === '/automation-experiment-result') {
+      const body = await request.json().catch(() => null) as any;
+      if (!body || !/^scoop-exp-\d{8}$/.test(String(body.experiment_id)) || !['running','rejected','validated','pull-request','failed','awaiting-approval'].includes(String(body.status))) return Response.json({ error: 'invalid experiment result' }, { status: 400 });
+      const report = JSON.stringify(body.result ?? {}).slice(0, 50_000);
+      const spend = Number(body.spend_usd ?? 0);
+      if (!Number.isFinite(spend) || spend < 0 || spend > 2) return Response.json({ error: 'invalid experiment spend' }, { status: 400 });
+      const existing = this.rows('SELECT day,reserved_usd,status FROM autonomous_experiment WHERE experiment_id=?', String(body.experiment_id))[0];
+      if (!existing) return Response.json({ error: 'unknown experiment' }, { status: 404 });
+      if (spend > Number(existing.reserved_usd)) return Response.json({ error: 'experiment spend exceeds reservation' }, { status: 400 });
+      if (String(existing.status) === 'pull-request') return Response.json({ updated: body.status === 'pull-request' });
+      const submitted = this.rows('SELECT experiment_id FROM autonomous_experiment WHERE day=? AND status IN (\'pull-request\',\'awaiting-approval\') AND experiment_id<>?', String(existing.day), String(body.experiment_id));
+      if (submitted.length && ['running','validated','pull-request','awaiting-approval'].includes(String(body.status))) return Response.json({ error: 'daily experiment slot already used' }, { status: 409 });
+      this.sql.exec('UPDATE autonomous_experiment SET status=?,spend_usd=?,result_json=?,pr_url=?,updated_at=? WHERE experiment_id=?', String(body.status), spend, report, typeof body.pr_url === 'string' ? body.pr_url.slice(0, 500) : null, new Date().toISOString(), String(body.experiment_id));
+      return Response.json({ updated: this.rows('SELECT experiment_id FROM autonomous_experiment WHERE experiment_id=?', String(body.experiment_id)).length > 0 });
     }
 
     if (path === '/report') {
