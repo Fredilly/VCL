@@ -1,0 +1,44 @@
+name: diag-read-setup
+
+# One-off: install the scoped read-only diagnostic secret on the Worker (value comes
+# from the repo secret), then read decision records and sanitise stored session ids.
+# Read-only on data: the only write nulls a per-install identifier that must not be kept.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      DIAG: ${{ secrets.SCOOP_DIAG_READ_TOKEN }}
+      BASE: https://api.vcl.article6.org
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install scoped secret
+        run: |
+          set -euo pipefail
+          cd apps/api
+          printf '%s' "$DIAG" | pnpm exec wrangler secret put SCOOP_DIAG_READ_TOKEN --name vcl-api
+      - name: Sanitise stored session ids
+        run: |
+          set -euo pipefail
+          sleep 5
+          curl -sS -X POST "$BASE/admin/decisions-sanitize" -H "x-scoop-diag-token: $DIAG" | head -c 300; echo
+      - name: Read newest decisions
+        run: |
+          set -uo pipefail
+          curl -sS "$BASE/admin/decisions-read?limit=12" -H "x-scoop-diag-token: $DIAG" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);console.log("COUNT "+(p.count??0));for(const r of (p.decisions??[]).slice(0,10)){let d=null;try{d=r.decision_json?JSON.parse(r.decision_json):null}catch{};console.log(JSON.stringify({at:r.created_at,ts:r.timestamp_ms,key:r.verified_canonical_key,ms:r.latency_ms,cost:r.verification_cost_usd,session:r.session_id,reason:d?.reason,compared:d?.compared,advancing:d?.family?.advancing?.length??null,best:d?.family?.best_similarity??null,rejected:d?.rejected,contra:d?.contradictions,returned:(d?.returned??[]).map(x=>x.class+":"+x.provenance)}))}})'

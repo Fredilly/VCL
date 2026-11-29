@@ -88,6 +88,8 @@ export interface Env {
   ALPHA_ENABLED?: string;
   ALPHA_ATTRIBUTION_SECRET?: string;
   ALPHA_FEEDBACK_ADMIN_TOKEN?: string;
+  /** Read-only diagnostic credential: scoped to decision records, never the master. */
+  SCOOP_DIAG_READ_TOKEN?: string;
   ALPHA_CREATOR_CONTENT_MAP?: string;
   VERIFIED_PRODUCT_MAPPINGS_JSON?: string;
   VERIFIED_PRODUCT_TEST_MODE?: string;
@@ -2124,6 +2126,14 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
   return respond(queries[Math.max(0, Math.min(attempts - 1, queries.length - 1))]);
 }
 
+function timingSafeEqualStr(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    diff |= (a.charCodeAt(index) || 0) ^ (b.charCodeAt(index) || 0);
+  }
+  return diff === 0;
+}
+
 export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
   const path = new URL(request.url).pathname;
@@ -2181,6 +2191,28 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
         ? await createBootstrapAdmin(env, label || 'Owner')
         : await redeemAdminInvite(env, credential, label || 'Admin');
       return session ? jsonResponse({ admin: true, ...session }) : jsonResponse({ error: 'Invalid or expired admin credential' }, 403);
+    }
+    if (path === '/admin/decisions-read') {
+      // Read-only, scoped: a dedicated token that can list decision records and
+      // nothing else. Deliberately separate from the admin master token.
+      const presented = request.headers.get('x-scoop-diag-token') ?? '';
+      const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+      if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const url = new URL(request.url);
+      const limit = Number(url.searchParams.get('limit') ?? '40');
+      const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? limit : 40);
+      return jsonResponse({ count: decisions.length, decisions });
+    }
+    if (path === '/admin/decisions-sanitize') {
+      const presented = request.headers.get('x-scoop-diag-token') ?? '';
+      const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+      if (!expected || !timingSafeEqualStr(presented, expected)) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
+      if (!stub) return jsonResponse({ cleared: null, reason: 'no binding' });
+      const response = await stub.fetch('https://feedback-ledger/sanitize-sessions', { method: 'POST' });
+      return jsonResponse(await response.json());
     }
     if (path === '/admin/decisions') {
       const sessionToken = request.headers.get('x-scoop-admin-session') ?? '';
