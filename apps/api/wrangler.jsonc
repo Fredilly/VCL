@@ -16,6 +16,10 @@
     // (404 under zdr); the 3.x Flash-Lite line does, and costs a fraction of the
     // OpenAI models for the same comparison.
     "OPENROUTER_MODEL": "google/gemini-3.5-flash-lite",
+    // This model's similarity scale tops out around 0.82 on a genuine match
+    // (measured across Bagholic clicks); 0.9 is unreachable and the family round
+    // never narrows. Confidence stays at the 0.9 default.
+    "FAMILY_STRICT_SIMILARITY": "0.8",
     // Pinned explicitly: a stale value from an earlier deployment survived the
     // config removal and silently kept the verifier on the gateway. The provider
     // treats this exact string as "native OpenRouter", which is what applies the
