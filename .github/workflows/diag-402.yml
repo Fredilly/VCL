@@ -34,6 +34,9 @@ jobs:
           pnpm exec wrangler dev --remote --port 8787 --ip 127.0.0.1 > "$RUNNER_TEMP/dev.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/dev.pid"
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8787/health >/dev/null 2>&1 && break; sleep 5; done
+          echo '--- decisions ---'
+          curl -sS "http://127.0.0.1:8787/__diag/decisions?limit=40" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);console.log("COUNT "+(p.count??0));for(const r of (p.rows??[]).slice(0,40)){console.log(JSON.stringify({at:r.at,ref:r.ref,ts:r.ts,key:r.key,ms:r.ms,cost:r.cost,fb:r.feedback,reason:r.decision?.reason,compared:r.decision?.compared,family:r.decision?.family?.family_stage??r.decision?.family,shortlist:(r.decision?.shortlist??[]).slice(0,4),top:(r.decision?.top_scores??[]).slice(0,4),rej:r.decision?.rejected,contra:r.decision?.contradictions,returned:(r.decision?.returned??[]).map(x=>x.class+":"+x.provenance)}))}})'
+          echo '--- probes ---'
           curl -sS http://127.0.0.1:8787/__diag/402 | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{try{console.log(JSON.stringify(JSON.parse(s),null,1))}catch{console.log(s.slice(0,1200))}})'
       - name: Stop
         if: always()

@@ -2112,6 +2112,31 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
     return jsonResponse({ model, endpoint: env.OPENROUTER_BASE_URL ?? 'openrouter-default', key_len: key.length, balance: balance.slice(0, 300), probes });
   }
 
+  // TEMPORARY (throwaway branch, served only inside CI's wrangler dev --remote):
+  // ask the feedback Durable Object for recent decision records. This needs no admin
+  // credential because the Worker itself owns the binding, and the route is never
+  // deployed publicly.
+  if (path === '/__diag/decisions') {
+    const url = new URL(request.url);
+    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') ?? '40')));
+    const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
+    if (!stub) return jsonResponse({ error: 'no ledger binding' }, 500);
+    const response = await stub.fetch('https://feedback-ledger/decisions', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit }),
+    });
+    const body = await response.json() as { decisions?: Record<string, unknown>[] };
+    const rows = (body.decisions ?? []).map((row) => {
+      let decision: unknown = null;
+      try { decision = row.decision_json ? JSON.parse(String(row.decision_json)) : null; } catch { decision = null; }
+      return {
+        at: row.created_at, ref: row.content_ref, ts: row.timestamp_ms, state: row.state,
+        key: row.verified_canonical_key, ms: row.latency_ms, cost: row.verification_cost_usd,
+        feedback: row.feedback_count, decision,
+      };
+    });
+    return jsonResponse({ count: rows.length, rows });
+  }
+
   if (request.method === 'GET' && path === '/health') {
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
   }
