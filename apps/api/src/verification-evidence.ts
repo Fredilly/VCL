@@ -97,6 +97,15 @@ export function canonical(attribute: Attribute, value: string | null | undefined
   return text;
 }
 
+const PATTERN_COLORS = new Set(['monogram', 'multicolor', 'pattern', 'print', 'logo', 'floral', 'checkered', 'striped']);
+const COLOR_FAMILIES: string[][] = [
+  ['brown', 'tan', 'beige', 'camel', 'taupe', 'chocolate', 'cognac', 'caramel', 'khaki'],
+  ['black', 'charcoal', 'graphite'],
+  ['grey', 'gray', 'silver'],
+  ['white', 'cream', 'ivory', 'off white'],
+  ['red', 'burgundy', 'maroon', 'wine'],
+];
+
 export function compatible(attribute: Attribute, a: string, b: string): boolean {
   if (a === b) return true;
   // A more specific subtype is compatible with a genuine parent, never its sibling.
@@ -104,5 +113,14 @@ export function compatible(attribute: Attribute, a: string, b: string): boolean 
   if (attribute === 'subtype') return Boolean(parents[a]?.includes(b) || parents[b]?.includes(a));
   // A shorter whole brand name may be a visible fragment of a longer label. No brand lists.
   if (attribute === 'brand') return phrase(a, b) || phrase(b, a);
+  if (attribute === 'color') {
+    // A pattern reading (monogram, multicolor, logo print) and a base colour reading
+    // are different kinds of reference: the same canvas is "monogram" to one reading
+    // and "brown" to another. Measured on the Bagholic roster, that alone vetoed 8 of
+    // 18 candidates, including the right one. Neutrals within one family (brown, tan,
+    // camel) are likewise the same surface under different lighting.
+    if (PATTERN_COLORS.has(a) || PATTERN_COLORS.has(b)) return true;
+    return COLOR_FAMILIES.some((group) => group.includes(a) && group.includes(b));
+  }
   return false;
 }
