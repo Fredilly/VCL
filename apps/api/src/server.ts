@@ -1182,10 +1182,15 @@ async function confirmSameVideoReuseWithImage(
       if (familyError) (familyStage as Record<string, unknown>).error = familyError;
       shortlistCost = familyCall?.compared ?? 0;
       if (shortlisted.length > ROSTER_VISUAL_CANDIDATE_LIMIT && familyComparisons.size) {
+        // No family identified the object, so similarity ranking is noise: measured
+        // best_similarity 0.62 with 0.92 confidence, meaning the model never gets
+        // near the 0.9 the strict gate wants. Keeping eight rows at that signal
+        // threw the right SKU away before the verifier saw it. Order by the weak
+        // evidence we have, but let the affordability pass below decide how many
+        // the click can actually pay for.
         shortlisted = [...representatives]
           .sort((a, b) => (familyComparisons.get(b.candidate.identity.canonical_key)?.similarity ?? 0)
             - (familyComparisons.get(a.candidate.identity.canonical_key)?.similarity ?? 0))
-          .slice(0, 8)
           .map(({ candidate }) => candidate);
         retrieval.truncated = true;
       }
