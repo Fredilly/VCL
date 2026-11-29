@@ -716,14 +716,7 @@ export class FeedbackLedger {
       return Response.json({ penalties });
     }
 
-    if (path === '/sanitize-sessions') {
-      // One-time correction: earlier records stored a per-install identifier as the
-      // session id, which the privacy policy reserves for rate limiting alone. Keep
-      // the product evidence, drop the identifier.
-      const before = Number(this.rows('SELECT COUNT(*) AS n FROM scoop_learning WHERE session_id IS NOT NULL')[0]?.n ?? 0);
-      this.sql.exec('UPDATE scoop_learning SET session_id = NULL WHERE session_id IS NOT NULL');
-      return Response.json({ cleared: before });
-    }
+
 
     if (path === '/decisions') {
       const body = await request.json().catch(() => ({})) as { limit?: unknown };
