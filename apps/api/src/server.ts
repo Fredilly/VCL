@@ -20,6 +20,8 @@ import { resolveEtsyCredentials, type EtsyCredentials } from './etsy-credentials
 import { SerpApiCommerceProvider } from './serpapi-commerce.js';
 import { BraveCommerceProvider } from './brave-commerce.js';
 import { resolveBraveCredentials } from './brave-credentials.js';
+import { ScoopAutonomousWorkflow } from './workflow-entry.js';
+export { ScoopAutonomousWorkflow };
 import { routeWithJev, routerInput, type CanonicalRetrievalAction, type JevRouterTelemetry } from './jev-router.js';
 import { routeWithJevFabric } from './jev-fabric.js';
 import type { WorkersAiBinding } from './jev.js';
@@ -27,6 +29,7 @@ import { resolveJevBinding } from './jev-binding.js';
 import { normalizeAlphaTelemetry, recordAlphaFeedback, recordAlphaScoop } from './alpha-telemetry.js';
 import { applyFeedbackPenalties, fetchDecisionRecords, evidenceFingerprint, feedbackCandidateKey, feedbackFamily, feedbackPenalties, feedbackReport, feedbackReviewItem, persistFeedback, persistFeedbackContext, resolveFeedbackReview, FEEDBACK_RANKING_POLICY, type DurableObjectNamespaceLike } from './feedback-ledger.js';
 export { FeedbackLedger } from './feedback-ledger.js';
+export { AutonomousLoopState } from './feedback-ledger.js';
 import { persistAlphaLearning } from './alpha-learning.js';
 import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerceClick, verifyAttributionToken } from './commerce-attribution.js';
 import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
@@ -53,6 +56,13 @@ export { VerifiedProductLedger } from './verified-product-ledger.js';
 export { AdminAccessLedger } from './admin-access.js';
 
 export interface Env {
+  AUTONOMOUS_LOOP_ENABLED?: string;
+  AUTONOMOUS_LOOP_STATE?: import('./feedback-ledger.js').LoopStateNamespaceLike;
+  AUTONOMOUS_LOOP_WORKFLOW?: { create(options: { id: string; params: unknown }): Promise<unknown> };
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_API_TOKEN?: string;
   GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
   VISION_PROVIDER?: string;
@@ -84,7 +94,6 @@ export interface Env {
   VISIBLE_TEXT_QUERY_V2?: string;
   AI_GATEWAY_API_KEY?: string;
   SCOOP_AI_GATEWAY_ENABLED?: string;
-  CLOUDFLARE_ACCOUNT_ID?: string;
   ALPHA_ENABLED?: string;
   ALPHA_ATTRIBUTION_SECRET?: string;
   ALPHA_FEEDBACK_ADMIN_TOKEN?: string;
@@ -102,6 +111,8 @@ export interface Env {
   ALPHA_INVITE_SECRET?: string;
   ALPHA_ACCESS_LEDGER?: AlphaAccessNamespaceLike;
   VERIFIED_PRODUCT_LEDGER?: VerifiedProductLedgerNamespaceLike;
+  AUTONOMOUS_LOOP_MAX_EXPERIMENT_USD?: string;
+  AUTONOMOUS_LOOP_DAILY_BUDGET_USD?: string;
   ADMIN_ACCESS_LEDGER?: AdminAccessNamespaceLike;
   VERIFIER_CONCURRENCY?: string;
   VERIFIER_PACING_MS?: string;
@@ -2137,7 +2148,11 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
+export default { async scheduled(controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+  if (env.AUTONOMOUS_LOOP_ENABLED !== 'true' || !env.AUTONOMOUS_LOOP_WORKFLOW) return;
+  const hour = new Date(Math.floor(controller.scheduledTime / 3_600_000) * 3_600_000).toISOString();
+  ctx.waitUntil(env.AUTONOMOUS_LOOP_WORKFLOW.create({ id: `scoop-hour-${hour}`, params: { scheduled_hour: hour } }));
+}, async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
   const path = new URL(request.url).pathname;
   if (request.method === 'GET' && path === '/health') {

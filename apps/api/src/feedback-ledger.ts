@@ -7,6 +7,17 @@ export type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
   get(id: unknown): DurableObjectStubLike;
 };
+export type LoopStateNamespaceLike = {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
+};
+type LoopStateStorage = {
+  get<T>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  setAlarm(timestamp: number): Promise<void>;
+  deleteAll(): Promise<void>;
+};
+type LoopStateObjectState = { storage: LoopStateStorage };
 
 export type FeedbackLedgerEnv = {
   FEEDBACK_LEDGER?: DurableObjectNamespaceLike;
@@ -323,6 +334,26 @@ export function applyFeedbackPenalties(
   return { products: adjusted, penalized, suppressed, signal_levels };
 }
 
+export class AutonomousLoopState {
+  private readonly state: LoopStateObjectState;
+  constructor(state: LoopStateObjectState) { this.state = state; }
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const key = `loop:${url.pathname.slice(1).replace(/[^a-z0-9._-]/gi, '').slice(0, 100)}`;
+    if (request.method === 'GET') return Response.json({ value: await this.state.storage.get<string>(key) ?? null });
+    if (request.method === 'PUT') {
+      const body = await request.json().catch(() => null) as { value?: unknown; ttl?: unknown } | null;
+      if (typeof body?.value !== 'string' || body.value.length > 100_000) return Response.json({ error: 'invalid value' }, { status: 400 });
+      const ttl = Math.max(60, Math.min(14 * 86400, Math.trunc(Number(body.ttl) || 14 * 86400)));
+      await this.state.storage.put(key, body.value);
+      await this.state.storage.setAlarm(Date.now() + ttl * 1000);
+      return Response.json({ stored: true });
+    }
+    return new Response('Method not allowed', { status: 405 });
+  }
+  async alarm() { await this.state.storage.deleteAll(); }
+}
+
 export class FeedbackLedger {
   private readonly sql: { exec(query: string, ...bindings: unknown[]): Iterable<Record<string, unknown>> & { toArray?: () => Record<string, unknown>[] } };
 
@@ -335,9 +366,16 @@ export class FeedbackLedger {
     const version = Array.from(this.sql.exec('SELECT version FROM _feedback_schema_migrations WHERE version = 1 LIMIT 1')).length;
     if (version) {
       this.migrateDecisionColumn();
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_hourly (hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL, experiment_json TEXT NOT NULL, created_at TEXT NOT NULL)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_alert (alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, claimed_at TEXT, sent_at TEXT)`);
       return;
     }
     this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS autonomous_hourly (
+        hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL,
+        experiment_json TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS autonomous_alert (alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, claimed_at TEXT, sent_at TEXT);
       CREATE TABLE IF NOT EXISTS result_context (
         event_id TEXT NOT NULL,
         session_id TEXT,
@@ -409,6 +447,10 @@ export class FeedbackLedger {
         verified_canonical_key TEXT,
         decision_json TEXT,
         created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS autonomous_hourly (
+        hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL,
+        experiment_json TEXT NOT NULL, created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_feedback_event ON feedback(event_id);
       CREATE INDEX IF NOT EXISTS idx_feedback_type ON feedback(feedback_type);
@@ -719,16 +761,47 @@ export class FeedbackLedger {
 
 
     if (path === '/decisions') {
-      const body = await request.json().catch(() => ({})) as { limit?: unknown };
+      const body = await request.json().catch(() => ({})) as { limit?: unknown; since?: unknown; until?: unknown; summary_only?: unknown };
       const limit = Math.min(500, Math.max(1, Math.trunc(Number(body.limit) || 100)));
-      const decisions = this.rows(`
-        SELECT l.event_id, l.content_ref, l.timestamp_ms, l.state, l.verified_canonical_key,
+      const hasWindow = typeof body.since === 'string' && typeof body.until === 'string' && Number.isFinite(Date.parse(body.since)) && Number.isFinite(Date.parse(body.until)) && Date.parse(body.until) > Date.parse(body.since);
+      const where = hasWindow ? 'WHERE l.created_at >= ? AND l.created_at < ?' : '';
+      const bindings = hasWindow ? [body.since, body.until, limit] : [limit];
+      const select = body.summary_only === true
+        ? `SELECT l.state, l.latency_ms, l.verification_cost_usd, l.created_at, (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`
+        : `SELECT l.event_id, l.content_ref, l.timestamp_ms, l.state, l.verified_canonical_key,
                l.latency_ms, l.verification_cost_usd, l.decision_json, l.created_at,
                (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count
-        FROM scoop_learning l
-        ORDER BY l.created_at DESC
-        LIMIT ?`, limit);
+        FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`;
+      const decisions = this.rows(select, ...bindings);
       return Response.json({ decisions });
+    }
+
+    if (path === '/automation-record') {
+      const body = await request.json().catch(() => null) as any;
+      if (!body || typeof body.hour !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:00:00\.000Z$/.test(body.hour)) return Response.json({ error: 'invalid hour' }, { status: 400 });
+      this.sql.exec(`INSERT OR IGNORE INTO autonomous_hourly(hour,snapshot_json,anomalies_json,experiment_json,created_at) VALUES(?,?,?,?,?)`,
+        body.hour, JSON.stringify(body.snapshot ?? {}).slice(0, 100_000), JSON.stringify(body.anomalies ?? []).slice(0, 20_000), JSON.stringify(body.experiment ?? {}).slice(0, 10_000), new Date().toISOString());
+      return Response.json({ accepted: true });
+    }
+
+    if (path === '/automation-history') {
+      const body = await request.json().catch(() => ({})) as { limit?: unknown };
+      const limit = Math.min(24, Math.max(1, Math.trunc(Number(body.limit) || 24)));
+      const records = this.rows(`SELECT snapshot_json FROM autonomous_hourly ORDER BY hour DESC LIMIT ?`, limit);
+      return Response.json({ rows: records.reverse().map((row) => { try { return JSON.parse(String(row.snapshot_json)); } catch { return null; } }).filter(Boolean) });
+    }
+
+    if (path === '/automation-alert-claim' || path === '/automation-alert-sent' || path === '/automation-alert-release') {
+      const body = await request.json().catch(() => null) as { key?: unknown } | null;
+      if (typeof body?.key !== 'string' || body.key.length > 200 || !/^[a-z0-9:_-]+$/i.test(body.key)) return Response.json({ error: 'invalid alert key' }, { status: 400 });
+      const now = new Date().toISOString();
+      if (path === '/automation-alert-claim') {
+        const inserted = Array.from(this.sql.exec('INSERT INTO autonomous_alert(alert_key,status,claimed_at) VALUES(?,?,?) ON CONFLICT(alert_key) DO NOTHING RETURNING alert_key', body.key, 'claimed', now)).length > 0;
+        return Response.json({ claimed: inserted });
+      }
+      if (path === '/automation-alert-sent') this.sql.exec('UPDATE autonomous_alert SET status=?, sent_at=? WHERE alert_key=? AND status=?', 'sent', now, body.key, 'claimed');
+      else this.sql.exec('UPDATE autonomous_alert SET status=?, claimed_at=NULL WHERE alert_key=? AND status=?', 'pending', body.key, 'claimed');
+      return Response.json({ updated: true });
     }
 
     if (path === '/report') {

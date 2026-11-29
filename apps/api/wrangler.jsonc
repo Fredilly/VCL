@@ -34,7 +34,10 @@
     "BENCHMARK_MODE": "false",
     "VERIFIED_PRODUCT_TEST_MODE": "false",
     "SCOOP_SIMILAR_ONLY": "true",
-    "VISUAL_PRODUCT_INDEX": "false"
+    "VISUAL_PRODUCT_INDEX": "false",
+    "AUTONOMOUS_LOOP_ENABLED": "false",
+    "AUTONOMOUS_LOOP_MAX_EXPERIMENT_USD": "0",
+    "AUTONOMOUS_LOOP_DAILY_BUDGET_USD": "0"
   },
   "ai": {
     "binding": "AI"
@@ -56,6 +59,10 @@
       {
         "name": "ADMIN_ACCESS_LEDGER",
         "class_name": "AdminAccessLedger"
+      },
+      {
+        "name": "AUTONOMOUS_LOOP_STATE",
+        "class_name": "AutonomousLoopState"
       }
     ]
   },
@@ -75,8 +82,20 @@
     {
       "tag": "v4-admin-access",
       "new_sqlite_classes": ["AdminAccessLedger"]
+    },
+    {
+      "tag": "v5-autonomous-loop-state",
+      "new_sqlite_classes": ["AutonomousLoopState"]
     }
   ],
+  "workflows": [
+    {
+      "name": "scoop-autonomous-hourly",
+      "binding": "AUTONOMOUS_LOOP_WORKFLOW",
+      "class_name": "ScoopAutonomousWorkflow"
+    }
+  ],
+  "triggers": { "crons": ["0 * * * *"] },
   "ratelimits": [
     {
       "name": "ALPHA_INSTALL_RATE_LIMITER",
