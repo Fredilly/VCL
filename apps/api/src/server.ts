@@ -25,7 +25,7 @@ import { routeWithJevFabric } from './jev-fabric.js';
 import type { WorkersAiBinding } from './jev.js';
 import { resolveJevBinding } from './jev-binding.js';
 import { normalizeAlphaTelemetry, recordAlphaFeedback, recordAlphaScoop } from './alpha-telemetry.js';
-import { applyFeedbackPenalties, evidenceFingerprint, feedbackCandidateKey, feedbackFamily, feedbackPenalties, feedbackReport, feedbackReviewItem, persistFeedback, persistFeedbackContext, resolveFeedbackReview, FEEDBACK_RANKING_POLICY, type DurableObjectNamespaceLike } from './feedback-ledger.js';
+import { applyFeedbackPenalties, fetchDecisionRecords, evidenceFingerprint, feedbackCandidateKey, feedbackFamily, feedbackPenalties, feedbackReport, feedbackReviewItem, persistFeedback, persistFeedbackContext, resolveFeedbackReview, FEEDBACK_RANKING_POLICY, type DurableObjectNamespaceLike } from './feedback-ledger.js';
 export { FeedbackLedger } from './feedback-ledger.js';
 import { persistAlphaLearning } from './alpha-learning.js';
 import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerceClick, verifyAttributionToken } from './commerce-attribution.js';
@@ -2162,6 +2162,15 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
         ? await createBootstrapAdmin(env, label || 'Owner')
         : await redeemAdminInvite(env, credential, label || 'Admin');
       return session ? jsonResponse({ admin: true, ...session }) : jsonResponse({ error: 'Invalid or expired admin credential' }, 403);
+    }
+    if (path === '/admin/decisions') {
+      const sessionToken = request.headers.get('x-scoop-admin-session') ?? '';
+      const authorized = await authorizeAdminSession(env, sessionToken);
+      if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const url = new URL(request.url);
+      const limit = Number(url.searchParams.get('limit') ?? '100');
+      const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? limit : 100);
+      return jsonResponse({ count: decisions.length, decisions });
     }
     if (path === '/admin/invite') {
       const sessionToken = request.headers.get('x-scoop-admin-session') ?? '';
