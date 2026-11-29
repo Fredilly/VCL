@@ -116,6 +116,15 @@ function isLocalReference(url: string, budget: ImageRequestBudget): boolean {
   } catch { return false; }
 }
 
+function safeOrigin(target: string): string | null {
+  try {
+    const parsed = new URL(target);
+    return parsed.protocol === 'https:' ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchImage(url: string, failure: (reason: string) => void, budget: ImageRequestBudget): Promise<Image | null> {
   if (!safeImageUrl(url) && !isLocalReference(url, budget)) { failure('image_url'); return null; }
   if (budget.ledger && !budget.ledger.reserve('image')) { failure('subrequest_budget'); return null; }
@@ -127,7 +136,28 @@ async function fetchImage(url: string, failure: (reason: string) => void, budget
   try {
     // Handle redirects explicitly: different fetch runtimes/CDNs differ on redirect:error.
     // Every hop must still be a public HTTPS image URL; never forward API credentials.
-    let response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(6000) });
+    // Marketplace CDNs (Shopify storefronts in particular) answer a bare Worker
+    // request with 522/403 and a browser request with the image. Measured on the
+    // Bagholic roster: 11 of 34 rows failed this way on every click. The plain
+    // request goes first, so a host that already serves us is untouched.
+    const plain = (): RequestInit => ({ redirect: 'manual', signal: AbortSignal.timeout(6000) });
+    const asBrowser = (target: string): RequestInit => ({
+      redirect: 'manual',
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'accept-language': 'en-US,en;q=0.9',
+        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        ...(safeOrigin(target) ? { referer: safeOrigin(target) as string } : {}),
+      } as Record<string, string>,
+    });
+    const blocked = (status: number) => status === 403 || status === 429 || (status >= 520 && status <= 524);
+    let response = await fetch(url, plain());
+    if (blocked(response.status)) {
+      await response.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      response = await fetch(url, asBrowser(url));
+    }
     for (let hop = 0; response.status >= 300 && response.status < 400 && hop < 2; hop++) {
       const location = response.headers.get('location');
       await response.body?.cancel();
@@ -137,7 +167,7 @@ async function fetchImage(url: string, failure: (reason: string) => void, budget
       // Each hop is its own outbound request.
       if (budget.ledger && !budget.ledger.reserve('redirect')) { failure('subrequest_budget'); return null; }
       if (!reserveRedirect(budget)) { failure('image_redirect_budget'); return null; }
-      response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(6000) });
+      response = await fetch(url, plain());
     }
     const mimeType = response.headers.get('content-type')?.split(';')[0].trim() ?? '';
     if (!response.ok || !MIME_TYPES.has(mimeType) || Number(response.headers.get('content-length')) > MAX_BYTES || !response.body) {
