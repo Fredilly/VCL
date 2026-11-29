@@ -53,10 +53,11 @@ test('gateway log collector is bounded and only calls metadata list endpoint', a
 });
 
 test('anomalies are thresholded and experiments fail closed without budget, feedback, or benchmark pass', () => {
-  const baseline = Array.from({ length: 8 }, () => ({ totals: { cost_usd: 0.1, errors: 0, gateway_requests: 30 }, scoop: { decisions: 12 } }));
-  const current = { hour: 'hour', totals: { cost_usd: 2, errors: 8, gateway_requests: 30 }, scoop: { decisions: 3 } };
+  const baseline = Array.from({ length: 8 }, () => ({ totals: { cost_usd: 0.1, errors: 0, gateway_requests: 30, p95_latency_ms: 1_000 }, scoop: { decisions: 12 } }));
+  const current = { hour: 'hour', totals: { cost_usd: 2, errors: 8, gateway_requests: 30, p95_latency_ms: 8_000 }, scoop: { decisions: 3 } };
   const anomalies = detectAnomalies(current, baseline);
   assert.equal(anomalies.some((a) => a.severity === 'critical'), true);
+  assert.equal(anomalies.some((a) => a.key.startsWith('gateway-latency:')), true);
   assert.equal(chooseExperiment({ anomalies, feedbackCount: 40, benchmarkPass: false, dailyBudgetRemaining: 2, maxExperimentUsd: 0.5 }).allowed, false);
   assert.equal(chooseExperiment({ anomalies, feedbackCount: 40, benchmarkPass: true, dailyBudgetRemaining: 0, maxExperimentUsd: 0.5 }).allowed, false);
   assert.equal(chooseExperiment({ anomalies, feedbackCount: 2, benchmarkPass: true, dailyBudgetRemaining: 2, maxExperimentUsd: 0.5 }).allowed, false);
