@@ -2,6 +2,7 @@ import type { ProductCandidate, ProductContext } from './commerce.js';
 import type { ObjectDescription } from './types.js';
 import type { SubrequestLedger } from './subrequest-ledger.js';
 import { attributes, canonical, type Evidence, type ImageComparison } from './verification-evidence.js';
+import { aiGatewayEndpoint, aiGatewayHeaders, type AiGatewayRoute } from './ai-gateway.js';
 
 export type CatalogImage = { mimeType: string; data: string };
 type Image = CatalogImage;
@@ -477,6 +478,7 @@ function usageNumber(value: unknown): number {
 
 export type VerifierOptions = {
   provider?: 'gemini' | 'openrouter';
+  gateway?: AiGatewayRoute;
   /** OpenAI-compatible chat-completions endpoint for the openrouter provider. */
   endpoint?: string;
   /** Vision model used when the primary model has no endpoint under the privacy policy. */
@@ -703,10 +705,12 @@ export async function compareCandidateImages(
           const base = options.headToHead ? INSTRUCTIONS + HEAD_TO_HEAD_SUFFIX : INSTRUCTIONS;
           const system = recovery ? base + RECOVERY_SUFFIX : base;
           const response = verificationProvider === 'openrouter'
-            ? await fetch(providerEndpoint, {
+            ? await fetch(options.gateway?.provider === 'openrouter'
+              ? aiGatewayEndpoint(options.gateway, 'chat/completions')
+              : providerEndpoint, {
                 method: 'POST',
                 headers: {
-                  'Authorization': `Bearer ${apiKey}`,
+                  ...(options.gateway?.provider === 'openrouter' ? aiGatewayHeaders(apiKey, 'openrouter') : { 'Authorization': `Bearer ${apiKey}` }),
                   'Content-Type': 'application/json',
                   'HTTP-Referer': 'https://scoop.article6.org',
                   'X-Title': 'Scoop',
@@ -732,11 +736,13 @@ export async function compareCandidateImages(
                   usage: { include: true },
                 }),
               })
-            : await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+            : await fetch(options.gateway
+                ? aiGatewayEndpoint(options.gateway, `v1/models/${encodeURIComponent(model)}:generateContent`)
+              : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
                 // A verifier result is useful only while the interaction is still live.
                 // Keep this bounded below the former 25s serial-batch stall; failure
                 // remains an unknown comparison and never promotes a candidate.
-                method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
+                method: 'POST', headers: options.gateway ? aiGatewayHeaders(apiKey, 'google-ai-studio') : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
                 body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: options.pixelOnlySource ? pixelSourceResponseSchema : responseSchema, temperature: 0, maxOutputTokens: 12000 } }),
               });
           if (!response.ok) {
