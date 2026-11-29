@@ -2121,8 +2121,14 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
     const response = await stub.fetch('https://feedback-ledger/decisions', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit: 500 }),
     });
-    const body = await response.json() as { decisions?: unknown[] };
-    return jsonResponse({ count: (body.decisions ?? []).length });
+    const body = await response.json() as { decisions?: Record<string, unknown>[] };
+    const rows = (body.decisions ?? []).map((row) => {
+      let decision: unknown = null;
+      try { decision = row.decision_json ? JSON.parse(String(row.decision_json)) : null; } catch { decision = null; }
+      return { at: row.created_at, ref: row.content_ref, state: row.state, key: row.verified_canonical_key,
+        ms: row.latency_ms, cost: row.verification_cost_usd, decision };
+    });
+    return jsonResponse({ count: rows.length, newest: rows.slice(0, 3) });
   }
 
   if (request.method === 'GET' && path === '/health') {
