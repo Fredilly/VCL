@@ -775,3 +775,14 @@ test('a JSON object wrapped in prose still yields its comparisons', async () => 
     undefined, undefined, { provider: 'openrouter', concurrency: 1, maxAttempts: 1 });
   assert.equal(result.compared, 1);
 });
+
+test('a Shopify catalogue image is requested at model size, not full size', () => {
+  const { sizedImageUrl } = loadModule(filename, {});
+  assert.equal(
+    sizedImageUrl('https://www.fashionphile.com/cdn/shop/files/abc123.jpg'),
+    'https://www.fashionphile.com/cdn/shop/files/abc123_400x.jpg');
+  assert.equal(
+    sizedImageUrl('https://www.fashionphile.com/cdn/shop/files/abc123_400x400.jpg'),
+    'https://www.fashionphile.com/cdn/shop/files/abc123_400x400.jpg');
+  assert.equal(sizedImageUrl('https://cdn.example.com/photo.jpg'), 'https://cdn.example.com/photo.jpg');
+});

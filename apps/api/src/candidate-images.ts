@@ -116,6 +116,23 @@ function isLocalReference(url: string, budget: ImageRequestBudget): boolean {
   } catch { return false; }
 }
 
+/** Shopify image URLs accept a size suffix before the extension ("_400x400"),
+ * so a catalogue image can be requested at the size the model actually reads
+ * instead of the 2 MB original. Image tokens, not text, dominate this pipeline's
+ * cost: a 1600px photo costs roughly fifteen times what a 400px one does. */
+export function sizedImageUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (!parsed.hostname.endsWith('fashionphile.com') && !parsed.pathname.startsWith('/cdn/shop/')) return url;
+    if (!/(\/_\d+x\d*)?\.(jpe?g|png|webp)$/i.test(parsed.pathname)) return url;
+    if (/_\d+x(\d+)?\.(jpe?g|png|webp)$/i.test(parsed.pathname)) return url;
+    parsed.pathname = parsed.pathname.replace(/(\.(?:jpe?g|png|webp))$/i, '_400x$1');
+    return parsed.href;
+  } catch {
+    return url;
+  }
+}
+
 function safeOrigin(target: string): string | null {
   try {
     const parsed = new URL(target);
@@ -125,8 +142,9 @@ function safeOrigin(target: string): string | null {
   }
 }
 
-async function fetchImage(url: string, failure: (reason: string) => void, budget: ImageRequestBudget): Promise<Image | null> {
-  if (!safeImageUrl(url) && !isLocalReference(url, budget)) { failure('image_url'); return null; }
+async function fetchImage(rawUrl: string, failure: (reason: string) => void, budget: ImageRequestBudget): Promise<Image | null> {
+  if (!safeImageUrl(rawUrl) && !isLocalReference(rawUrl, budget)) { failure('image_url'); return null; }
+  let url = sizedImageUrl(rawUrl);
   // One fetch per distinct URL per click, including remembered misses: the same row
   // appears in the family round and the shortlist round, and paying twice for it is
   // what starved the ledger on a real roster.
