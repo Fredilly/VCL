@@ -2153,6 +2153,28 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
     if (!image) return jsonResponse({ error: 'Reference unavailable' }, 404);
     return new Response(Uint8Array.from(atob(image.data), c => c.charCodeAt(0)), { headers: { ...corsHeaders, 'content-type': image.mimeType, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' } });
   }
+  if (request.method === 'GET' && path === '/admin/decisions-read') {
+      // Read-only, scoped: a dedicated token that can list decision records and
+      // nothing else. Deliberately separate from the admin master token.
+      const presented = request.headers.get('x-scoop-diag-token') ?? '';
+      const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+      if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const url = new URL(request.url);
+      const limit = Number(url.searchParams.get('limit') ?? '40');
+      const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? limit : 40);
+      return jsonResponse({ count: decisions.length, decisions });
+    }
+    if (path === '/admin/decisions-sanitize') {
+      const presented = request.headers.get('x-scoop-diag-token') ?? '';
+      const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+      if (!expected || !timingSafeEqualStr(presented, expected)) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
+      if (!stub) return jsonResponse({ cleared: null, reason: 'no binding' });
+      const response = await stub.fetch('https://feedback-ledger/sanitize-sessions', { method: 'POST' });
+      return jsonResponse(await response.json());
+    }
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
   if (path === '/alpha/waitlist') {
     try {
@@ -2191,28 +2213,6 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
         ? await createBootstrapAdmin(env, label || 'Owner')
         : await redeemAdminInvite(env, credential, label || 'Admin');
       return session ? jsonResponse({ admin: true, ...session }) : jsonResponse({ error: 'Invalid or expired admin credential' }, 403);
-    }
-    if (path === '/admin/decisions-read') {
-      // Read-only, scoped: a dedicated token that can list decision records and
-      // nothing else. Deliberately separate from the admin master token.
-      const presented = request.headers.get('x-scoop-diag-token') ?? '';
-      const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
-      if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
-        return jsonResponse({ error: 'Unauthorized' }, 401);
-      }
-      const url = new URL(request.url);
-      const limit = Number(url.searchParams.get('limit') ?? '40');
-      const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? limit : 40);
-      return jsonResponse({ count: decisions.length, decisions });
-    }
-    if (path === '/admin/decisions-sanitize') {
-      const presented = request.headers.get('x-scoop-diag-token') ?? '';
-      const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
-      if (!expected || !timingSafeEqualStr(presented, expected)) return jsonResponse({ error: 'Unauthorized' }, 401);
-      const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
-      if (!stub) return jsonResponse({ cleared: null, reason: 'no binding' });
-      const response = await stub.fetch('https://feedback-ledger/sanitize-sessions', { method: 'POST' });
-      return jsonResponse(await response.json());
     }
     if (path === '/admin/decisions') {
       const sessionToken = request.headers.get('x-scoop-admin-session') ?? '';
