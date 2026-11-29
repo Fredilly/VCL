@@ -1230,16 +1230,25 @@ async function confirmSameVideoReuseWithImage(
     }
   }
   if (shortlisted.length > ROSTER_VISUAL_CANDIDATE_LIMIT) {
-    // An abstention still has to say what reached the ceiling, or a click that was
-    // never compared looks the same as one the verifier rejected.
-    return {
-      ...empty,
-      decision: { ...noDecision, reason: 'roster_exceeds_visual_budget' },
-      retrieval: { ...retrieval, truncated: true,
-        coverage: { shortlisted: shortlisted.length, comparable_rows: shortlisted.length, compared: 0, skipped: {},
-          preview: shortlisted.slice(0, 12).map((row) => ({ t: String(row.identity.model ?? '').slice(0, 64), s: null })) },
-        ...(familyStage ? { family_stage: familyStage } : {}) },
-    };
+    // Measured regression: a 34-row roster tripped this ceiling on every click and the
+    // click abstained before comparing anything, then answered from commerce. Within
+    // twice the ceiling, comparing the strongest rows is honest as long as the result
+    // is marked partial and can never be Exact. Far beyond it (the 73-row case), a
+    // subset says little about the roster and the click still abstains.
+    if (shortlisted.length <= ROSTER_VISUAL_CANDIDATE_LIMIT * 2) {
+      const rank = (row: SameVideoCanonicalCandidate) => familyScore.get(rosterFamilyKey(row.identity)) ?? 0;
+      shortlisted = [...shortlisted].sort((a, b) => rank(b) - rank(a)).slice(0, ROSTER_VISUAL_CANDIDATE_LIMIT);
+      retrieval.truncated = true;
+    } else {
+      return {
+        ...empty,
+        decision: { ...noDecision, reason: 'roster_exceeds_visual_budget' },
+        retrieval: { ...retrieval, truncated: true,
+          coverage: { shortlisted: shortlisted.length, comparable_rows: shortlisted.length, compared: 0, skipped: {},
+            preview: shortlisted.slice(0, 12).map((row) => ({ t: String(row.identity.model ?? '').slice(0, 64), s: null })) },
+          ...(familyStage ? { family_stage: familyStage } : {}) },
+      };
+    }
   }
   const neededSlots = shortlisted.length * 3 + Math.ceil(shortlisted.length / 6);
   if (budget.remaining < neededSlots) budget.remaining = neededSlots;
@@ -1591,6 +1600,11 @@ async function confirmSameVideoReuseWithImage(
     retrieval.truncated = true;
   }
 
+  // When the ceiling forced a partial shortlist, incompleteness is the roster's size
+  // talking, not an uncertain verifier: keep the reason that says so.
+  if (retrieval.truncated && decision.reason === 'incomplete_comparison') {
+    decision = { ...decision, reason: 'roster_exceeds_visual_budget' };
+  }
   return {
     decision,
     retrieval: { ...retrieval, verified_keys: [...comparisons.keys()],
@@ -2113,24 +2127,6 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
 export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
   const path = new URL(request.url).pathname;
-  // TEMPORARY: is the feedback ledger actually receiving decision records? Returns a
-  // count only — no titles, no URLs — and is removed as soon as it has answered.
-  if (path === '/__ledger/count') {
-    const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
-    if (!stub) return jsonResponse({ count: null, reason: 'no binding' });
-    const response = await stub.fetch('https://feedback-ledger/decisions', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit: 500 }),
-    });
-    const body = await response.json() as { decisions?: Record<string, unknown>[] };
-    const rows = (body.decisions ?? []).map((row) => {
-      let decision: unknown = null;
-      try { decision = row.decision_json ? JSON.parse(String(row.decision_json)) : null; } catch { decision = null; }
-      return { at: row.created_at, ref: row.content_ref, state: row.state, key: row.verified_canonical_key,
-        ms: row.latency_ms, cost: row.verification_cost_usd, decision };
-    });
-    return jsonResponse({ count: rows.length, newest: rows.slice(0, 3) });
-  }
-
   if (request.method === 'GET' && path === '/health') {
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
   }
@@ -2838,11 +2834,11 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
       catch { return jsonResponse({ error: 'Invalid telemetry envelope' }, 400); }
       // A click with a verified install but no telemetry envelope used to persist
       // nothing at all, so the product learned from none of its own traffic. Record
-      // it anyway: the install id groups the session, and the decision is worth more
-      // than the absence of an envelope.
-      if (!alphaTelemetry) {
-        const installId = request.headers.get('x-scoop-install-id')?.trim();
-        if (installId) alphaTelemetry = { event_id: crypto.randomUUID(), session_id: installId.slice(0, 160), interaction_started_at: Date.now() };
+      // it anyway — but with an ephemeral session id, never the install identifier:
+      // Scoop learns about products, not people, and a stable device id in a learning
+      // table is exactly the kind of persistent identifier we promise not to keep.
+      if (!alphaTelemetry && request.headers.get('x-scoop-install-id')?.trim()) {
+        alphaTelemetry = { event_id: crypto.randomUUID(), session_id: crypto.randomUUID(), interaction_started_at: Date.now() };
       }
       const rawDescription = record.description as Record<string, unknown> | null;
       const sourceImage = parseSourceImage(record.source_image);
