@@ -2818,6 +2818,14 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
       let alphaTelemetry = null;
       try { alphaTelemetry = normalizeAlphaTelemetry(record.telemetry); }
       catch { return jsonResponse({ error: 'Invalid telemetry envelope' }, 400); }
+      // A click with a verified install but no telemetry envelope used to persist
+      // nothing at all, so the product learned from none of its own traffic. Record
+      // it anyway: the install id groups the session, and the decision is worth more
+      // than the absence of an envelope.
+      if (!alphaTelemetry) {
+        const installId = request.headers.get('x-scoop-install-id')?.trim();
+        if (installId) alphaTelemetry = { event_id: crypto.randomUUID(), session_id: installId.slice(0, 160), interaction_started_at: Date.now() };
+      }
       const rawDescription = record.description as Record<string, unknown> | null;
       const sourceImage = parseSourceImage(record.source_image);
       if (record.source_image != null && !sourceImage) return jsonResponse({ error: 'source_image must be a base64 JPEG, PNG, WebP or GIF crop under 2 MB' }, 400);
