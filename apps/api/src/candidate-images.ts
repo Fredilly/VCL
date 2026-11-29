@@ -1,6 +1,7 @@
 import type { ProductCandidate, ProductContext } from './commerce.js';
 import type { ObjectDescription } from './types.js';
 import { attributes, canonical, type Evidence, type ImageComparison } from './verification-evidence.js';
+import { aiGatewayEndpoint, aiGatewayHeaders, type AiGatewayRoute } from './ai-gateway.js';
 
 export type CatalogImage = { mimeType: string; data: string };
 type Image = CatalogImage;
@@ -307,6 +308,7 @@ function usageNumber(value: unknown): number {
 
 export type VerifierOptions = {
   provider?: 'gemini' | 'openrouter';
+  gateway?: AiGatewayRoute;
   /** Verifier batches in flight at once. Bounded so a burst cannot trip provider rate limits. */
   concurrency?: number;
   /** Minimum gap between model calls, measured across concurrent batches. */
@@ -473,11 +475,13 @@ export async function compareCandidateImages(
                   usage: { include: true },
                 }),
               })
-            : await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+            : await fetch(options.gateway
+              ? aiGatewayEndpoint(options.gateway, `models/${encodeURIComponent(model)}:generateContent`)
+              : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
                 // A verifier result is useful only while the interaction is still live.
                 // Keep this bounded below the former 25s serial-batch stall; failure
                 // remains an unknown comparison and never promotes a candidate.
-                method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
+                method: 'POST', headers: options.gateway ? aiGatewayHeaders(apiKey) : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
                 body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0, maxOutputTokens: 12000 } }),
               });
           if (!response.ok) {
