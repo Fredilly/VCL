@@ -962,7 +962,7 @@ type SameVideoVisualCheck = {
     truncated?: boolean;
     family_stage?: { families: number; compared: number; advancing: string[]; best_similarity?: number | null; best_confidence?: number | null };
     /** Why rows in play did not reach the verifier. Counts only. */
-    coverage?: { shortlisted: number; comparable_rows: number; compared: number; skipped: Record<string, number> };
+    coverage?: { shortlisted: number; comparable_rows: number; compared: number; skipped: Record<string, number>; preview?: { t: string; s: number | null }[] };
     image_hosts?: Record<string, number>;
   };
   comparisons?: Record<string, ImageComparison>;
@@ -1580,7 +1580,14 @@ async function confirmSameVideoReuseWithImage(
     decision,
     retrieval: { ...retrieval, verified_keys: [...comparisons.keys()],
       unresolved_keys: unresolvedRosterCandidateKeys({ candidates: shortlisted, comparisons }),
-      coverage: { shortlisted: shortlisted.length, comparable_rows: rows.length, compared: images.compared, skipped: { ...skipReasons } },
+      coverage: { shortlisted: shortlisted.length, comparable_rows: rows.length, compared: images.compared, skipped: { ...skipReasons },
+        // What actually reached verification, so recall can be measured separately
+        // from whether the verifier accepted it. Without this, an empty panel cannot
+        // be told apart from a shortlist that never held the right product.
+        preview: shortlisted.slice(0, 12).map((row) => ({
+          t: String(row.identity.model ?? row.mapping.destination ?? '').slice(0, 64),
+          s: comparisons.get(row.identity.canonical_key)?.similarity ?? null,
+        })) },
       image_hosts: rows.reduce((acc, row) => {
         try {
           const url = row.product.image_reference ?? '';
