@@ -22,6 +22,10 @@ export type ImageRequestBudget = {
   fetches?: RedirectAllowance;
   /** Invocation-wide ledger: the real platform bound this pool only approximates. */
   ledger?: SubrequestLedger;
+  /** Reads our own reference store without an HTTP round-trip to ourselves. A Worker
+   * fetching its own /product-reference/ URL is a Cloudflare-to-Cloudflare request and
+   * is exactly where the roster's images were failing with 522. */
+  readAsset?: (key: string) => Promise<{ mimeType: string; data: string } | null>;
   /**
    * The worker's own origin, when it is a loopback address in local dev or CI.
    * Reference images are served from /product-reference/ on that origin, which
@@ -144,6 +148,13 @@ function safeOrigin(target: string): string | null {
 }
 
 async function fetchImage(rawUrl: string, failure: (reason: string) => void, budget: ImageRequestBudget): Promise<Image | null> {
+  const assetKey = /\/product-reference\/([a-f0-9]{64})/.exec(rawUrl)?.[1];
+  if (assetKey && budget.readAsset) {
+    const image = await budget.readAsset(assetKey).catch(() => null);
+    if (image) return image;
+    failure('image_asset_missing');
+    return null;
+  }
   if (!safeImageUrl(rawUrl) && !isLocalReference(rawUrl, budget)) { failure('image_url'); return null; }
   let url = sizedImageUrl(rawUrl);
   // One fetch per distinct URL per click, including remembered misses: the same row
@@ -489,6 +500,8 @@ export type VerifierOptions = {
   concurrency?: number;
   /** Minimum gap between model calls, measured across concurrent batches. */
   pacingMs?: number;
+  /** Reads this Worker's own reference store directly, keyed by asset digest. */
+  readAsset?: (key: string) => Promise<{ mimeType: string; data: string } | null>;
   /** Total model attempts per batch, including the first. 1 disables recovery. */
   maxAttempts?: number;
   /** Base backoff for retryable provider responses; doubles per attempt. */
@@ -518,6 +531,7 @@ export async function compareCandidateImages(
   options: VerifierOptions = {},
 ): Promise<ImageVerification> {
   const comparisons = new Map<string, ImageComparison>();
+  if (options.readAsset) budget.readAsset = options.readAsset;
   let failures = 0;
   const failure_reasons: Record<string, number> = {};
   const verificationProvider = options.provider ?? 'gemini';

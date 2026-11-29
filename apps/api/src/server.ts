@@ -2166,15 +2166,7 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
       const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? limit : 40);
       return jsonResponse({ count: decisions.length, decisions });
     }
-    if (path === '/admin/decisions-sanitize') {
-      const presented = request.headers.get('x-scoop-diag-token') ?? '';
-      const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
-      if (!expected || !timingSafeEqualStr(presented, expected)) return jsonResponse({ error: 'Unauthorized' }, 401);
-      const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
-      if (!stub) return jsonResponse({ cleared: null, reason: 'no binding' });
-      const response = await stub.fetch('https://feedback-ledger/sanitize-sessions', { method: 'POST' });
-      return jsonResponse(await response.json());
-    }
+
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
   if (path === '/alpha/waitlist') {
     try {

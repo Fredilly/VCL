@@ -786,3 +786,4 @@ test('a Shopify catalogue image is requested at model size, not full size', () =
     'https://www.fashionphile.com/cdn/shop/files/abc123_400x400.jpg');
   assert.equal(sizedImageUrl('https://cdn.example.com/photo.jpg'), 'https://cdn.example.com/photo.jpg');
 });
+
