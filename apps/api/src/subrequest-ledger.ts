@@ -19,6 +19,10 @@ export type SubrequestSpend = Record<SubrequestKind, number>;
 export type SubrequestLedger = {
   readonly limit: number;
   readonly spent: SubrequestSpend;
+  /** Decoded images for this invocation, keyed by URL. A roster row is fetched in
+   * the family round and again in the shortlist round; measured on a 34-row roster
+   * that duplication alone exhausted the ledger. */
+  imageCache?: Map<string, { mimeType: string; data: string } | null>;
   total(): number;
   remaining(): number;
   reserve(kind: SubrequestKind, count?: number): boolean;
@@ -41,6 +45,7 @@ export function createSubrequestLedger(limit = DEFAULT_SUBREQUEST_LIMIT): Subreq
 
   return {
     limit: cap,
+    imageCache: new Map(),
     spent,
     total: used,
     remaining: () => Math.max(0, cap - used()),
