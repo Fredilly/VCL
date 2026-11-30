@@ -633,6 +633,10 @@ export function unresolvedRosterCandidateKeys(input: {
  * of a single attribute.
  */
 export const PROBABLE_ROSTER_SIMILARITY = 0.8;
+/** The floor is a property of the verifier's scale, not of the product: measured on a
+ * real roster this model's best genuine match scores 0.70-0.75, so a hard 0.8 meant a
+ * SIMILAR suggestion could never be shown. Callers may calibrate it; the default is
+ * unchanged. */
 export const PROBABLE_ROSTER_CONFIDENCE = 0.8;
 export const PROBABLE_ROSTER_LIMIT = 3;
 
@@ -652,6 +656,9 @@ export function probableRosterCandidates(input: {
    * uncontradicted candidate as SIMILAR. Off by default so the stricter reading
    * stays the default for every existing caller. */
   allowDetailLess?: boolean;
+  /** Similarity floor for a SIMILAR suggestion. Defaults to PROBABLE_ROSTER_SIMILARITY. */
+  similarityFloor?: number;
+  confidenceFloor?: number;
 }): Array<{ candidate: SameVideoCanonicalCandidate; similarity: number; confidence: number; corroborated?: boolean }> {
   // The vocabulary the click itself supports. Title overlap is deliberately
   // absent: a shared word in a listing title neither qualifies a candidate nor
@@ -673,7 +680,8 @@ export function probableRosterCandidates(input: {
   const admitted = input.candidates.flatMap((candidate) => {
     const comparison = input.comparisons.get(candidate.identity.canonical_key);
     if (!validComparison(comparison)) return [];
-    if (comparison.similarity < PROBABLE_ROSTER_SIMILARITY || comparison.confidence < PROBABLE_ROSTER_CONFIDENCE) return [];
+    if (comparison.similarity < (input.similarityFloor ?? PROBABLE_ROSTER_SIMILARITY)
+      || comparison.confidence < (input.confidenceFloor ?? PROBABLE_ROSTER_CONFIDENCE)) return [];
     // Matching details are a ranking signal, never an admission ticket: a model that
     // reports a strong similarity without enumerating parts still found the listing.
     // Contradictions and the similarity/confidence floors below still exclude a

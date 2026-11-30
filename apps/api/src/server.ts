@@ -99,6 +99,9 @@ export interface Env {
   SCOOP_DIAG_READ_TOKEN?: string;
   /** Opt-in: surface one SIMILAR roster candidate when no exact identity is verified. */
   SIMILAR_FALLBACK?: string;
+  /** Calibration of the SIMILAR suggestion floor to the verifier's own scale. */
+  PROBABLE_SIMILARITY?: string;
+  PROBABLE_CONFIDENCE?: string;
   ALPHA_CREATOR_CONTENT_MAP?: string;
   VERIFIED_PRODUCT_MAPPINGS_JSON?: string;
   VERIFIED_PRODUCT_TEST_MODE?: string;
@@ -3398,6 +3401,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         comparisons: new Map(Object.entries(sameVideoVisualCheck.comparisons ?? {})),
         description,
         allowDetailLess: env.SIMILAR_FALLBACK === '1',
+        similarityFloor: Number(env.PROBABLE_SIMILARITY ?? '') || undefined,
+        confidenceFloor: Number(env.PROBABLE_CONFIDENCE ?? '') || undefined,
       }).map(({ candidate, similarity, confidence }) => {
         const base = verifiedMappingProduct(candidate.mapping);
         return {

@@ -387,3 +387,25 @@ test('model readings contradict only when they cannot be the same product; namin
   colours.candidate = { ...colours.candidate, color: { value: 'black', confidence: .95, basis: 'image' } };
   assert.equal(reuse.strictVisualOutcome(colours), 'contradiction_color');
 });
+
+test('a calibrated SIMILAR floor surfaces the best uncontradicted candidate, still never Exact', () => {
+  const reuse = loadModule(new URL('../src/same-video-verified-reuse.ts', import.meta.url).pathname, {});
+  const candidate = (id, key) => ({ identity: { canonical_key: key, model: id, family: id, variant_id: id }, mapping: { product_id: id, destination: `https://shop/${id}` } });
+  const comparison = (similarity, confidence, overrides = {}) => ({
+    source: { subtype: { value: 'bag', confidence: .95, basis: 'image' }, color: { value: 'brown', confidence: .95, basis: 'image' } },
+    candidate: { subtype: { value: 'bag', confidence: .95, basis: 'image' }, color: { value: 'brown', confidence: .95, basis: 'image' } },
+    similarity, confidence, matching_details: [], ...overrides,
+  });
+  const candidates = [candidate('right', 'k-right'), candidate('wrong', 'k-wrong')];
+  const comparisons = new Map([['k-right', comparison(.7, .9)], ['k-wrong', comparison(.65, .9)]]);
+
+  // Default floor (0.8): nothing is suggested, which is why production returned commerce only.
+  assert.equal(reuse.probableRosterCandidates({ candidates, comparisons, allowDetailLess: true }).length, 0);
+  // Calibrated floor: the best candidate is suggested, labelled by the caller as SIMILAR.
+  const calibrated = reuse.probableRosterCandidates({ candidates, comparisons, allowDetailLess: true, similarityFloor: .65 });
+  assert.ok(calibrated.length >= 1 && calibrated.length <= 3);
+  assert.equal(calibrated[0].candidate.identity.canonical_key, 'k-right', 'best first, always');
+  // A contradiction still excludes it, whatever the floor.
+  const contradicted = new Map([['k-right', comparison(.7, .9, { candidate: { subtype: { value: 'bag', confidence: .95, basis: 'image' }, color: { value: 'silver', confidence: .95, basis: 'image' } } })]]);
+  assert.equal(reuse.probableRosterCandidates({ candidates, comparisons: contradicted, allowDetailLess: true, similarityFloor: .65 }).length, 0);
+});
