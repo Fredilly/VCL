@@ -808,3 +808,25 @@ test('a Shopify catalogue image is requested at model size, not full size', () =
   assert.equal(sizedImageUrl('https://cdn.example.com/photo.jpg'), 'https://cdn.example.com/photo.jpg');
 });
 
+
+test('one billing refusal ends the interaction instead of repeating per batch', async () => {
+  const { candidate, description } = example(apparelCases[0]);
+  let modelCalls = 0;
+  const body = JSON.stringify({ error: { message: 'Insufficient credits', metadata: { limit_source: 'account_balance' } } });
+  const { compareCandidateImages } = loadModule(filename, { fetch: async (url) => {
+    if (!String(url).includes('openrouter.ai')) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
+    modelCalls++;
+    return new Response(body, { status: 402 });
+  } });
+  const products = Array.from({ length: 18 }, (_, i) => ({ ...candidate, id: 'bill-' + i, image_reference: `https://cdn.shopify.com/b${i}.png`, image_references: [] }));
+  const budget = { remaining: 400, fetches: { remaining: 400 }, redirects: { remaining: 20 } };
+  const result = await compareCandidateImages('key', 'model', image, description, products, undefined, budget,
+    { provider: 'openrouter', concurrency: 1, maxAttempts: 2 });
+  assert.equal(modelCalls, 1, 'the first refusal must stop the whole interaction');
+  assert.equal(result.provider_unavailable, 'billing_unavailable');
+  assert.equal(result.compared, 0);
+  assert.equal(result.billing?.limit_source, 'account_balance');
+  assert.match(String(result.billing?.message), /Insufficient credits/);
+  assert.equal(result.billing?.max_tokens, 12000);
+  assert.match(result.billing.message, /Insufficient credits/);
+});
