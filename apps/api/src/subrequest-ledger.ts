@@ -23,6 +23,9 @@ export type SubrequestLedger = {
    * the family round and again in the shortlist round; measured on a 34-row roster
    * that duplication alone exhausted the ledger. */
   imageCache?: Map<string, { mimeType: string; data: string } | null>;
+  /** Set once the provider refuses to bill. One invocation shares one ledger, so a
+   * refusal in the family round stops the variant round making the same call again. */
+  providerDown?: string;
   total(): number;
   remaining(): number;
   reserve(kind: SubrequestKind, count?: number): boolean;
