@@ -729,7 +729,7 @@ export async function compareCandidateImages(
               : providerEndpoint, {
                 method: 'POST',
                 headers: {
-                  ...(options.gateway?.provider === 'openrouter' ? aiGatewayHeaders(apiKey, 'openrouter') : { 'Authorization': `Bearer ${apiKey}` }),
+                  ...(options.gateway?.provider === 'openrouter' ? aiGatewayHeaders(apiKey, 'openrouter', options.gateway.gatewayAuthToken) : { 'Authorization': `Bearer ${apiKey}` }),
                   'Content-Type': 'application/json',
                   'HTTP-Referer': 'https://scoop.article6.org',
                   'X-Title': 'Scoop',
@@ -761,7 +761,7 @@ export async function compareCandidateImages(
                 // A verifier result is useful only while the interaction is still live.
                 // Keep this bounded below the former 25s serial-batch stall; failure
                 // remains an unknown comparison and never promotes a candidate.
-                method: 'POST', headers: options.gateway ? aiGatewayHeaders(apiKey, 'google-ai-studio') : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
+                method: 'POST', headers: options.gateway ? aiGatewayHeaders(apiKey, 'google-ai-studio', options.gateway.gatewayAuthToken) : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
                 body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: options.pixelOnlySource ? pixelSourceResponseSchema : responseSchema, temperature: 0, maxOutputTokens: 12000 } }),
               });
           if (!response.ok) {

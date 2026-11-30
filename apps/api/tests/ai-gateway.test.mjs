@@ -11,15 +11,17 @@ test('provider-specific endpoint paths are preserved', () => {
   assert.equal(aiGatewayEndpoint({ ...route, provider: 'google-ai-studio' }, 'v1/models/gemini-3.6-flash:generateContent'), 'https://gateway.ai.cloudflare.com/v1/acct/scoop/google-ai-studio/v1/models/gemini-3.6-flash:generateContent');
 });
 
-test('metadata-only, cache bypass and no-gateway-retry headers retain provider authentication', () => {
-  const headers = aiGatewayHeaders('groq-key', 'groq');
+test('metadata-only, cache bypass and no-gateway-retry headers retain provider and optional gateway authentication', () => {
+  const headers = aiGatewayHeaders('groq-key', 'groq', 'gateway-run-token');
   assert.equal(headers.Authorization, 'Bearer groq-key');
+  assert.equal(headers['cf-aig-authorization'], 'Bearer gateway-run-token');
   assert.equal(headers['cf-aig-collect-log-payload'], 'false');
   assert.equal(headers['cf-aig-skip-cache'], 'true');
   assert.equal(headers['cf-aig-max-attempts'], '1');
-  const google = aiGatewayHeaders('google-key', 'google-ai-studio');
+  const google = aiGatewayHeaders('google-key', 'google-ai-studio', 'gateway-run-token');
   assert.equal(google['x-goog-api-key'], 'google-key');
   assert.equal(google.Authorization, undefined);
+  assert.equal(google['cf-aig-authorization'], 'Bearer gateway-run-token');
 });
 
 test('Groq vision request uses documented gateway with original model and native parsing', async () => {
@@ -51,10 +53,11 @@ test('OpenRouter gateway uses the documented chat endpoint and retains bearer au
   const originalFetch = globalThis.fetch; let request;
   globalThis.fetch = async (url, init) => { request = { url: String(url), init }; return Response.json({ choices: [{ message: { content: '{"category":"shoe"}' } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }); };
   try {
-    const provider = new OpenRouterVisionProvider('or-secret', 'google/gemini-2.5-flash-lite', 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter/chat/completions');
+    const provider = new OpenRouterVisionProvider('or-secret', 'google/gemini-2.5-flash-lite', 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter/chat/completions', 'gateway-run-token');
     const result = await provider.analyzeSelection('data:image/png;base64,aGVsbG8=');
     assert.equal(request.url, 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter/chat/completions');
     assert.equal(request.init.headers.Authorization, 'Bearer or-secret');
+    assert.equal(request.init.headers['cf-aig-authorization'], 'Bearer gateway-run-token');
     assert.equal(request.init.headers['cf-aig-collect-log-payload'], 'false');
     assert.deepEqual(JSON.parse(request.init.body).provider, { data_collection: 'deny', zdr: true });
     assert.equal(result.category, 'shoe');

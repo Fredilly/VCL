@@ -563,9 +563,10 @@ test('Cloudflare OpenRouter gateway verifier retains ZDR controls and metadata-o
     }) } }] });
   } });
   const result = await compareCandidateImages('key', 'google/gemini-3.5-flash-lite', image, description, [candidate], undefined, undefined,
-    { provider: 'openrouter', gateway: { accountId: 'acct', gatewayId: 'scoop', provider: 'openrouter' }, maxAttempts: 1 });
+    { provider: 'openrouter', gateway: { accountId: 'acct', gatewayId: 'scoop', provider: 'openrouter', gatewayAuthToken: 'gateway-run-token' }, maxAttempts: 1 });
   assert.equal(result.compared, 1);
   assert.deepEqual(request.body.provider, { data_collection: 'deny', zdr: true });
+  assert.equal(request.headers['cf-aig-authorization'], 'Bearer gateway-run-token');
   assert.equal(request.headers['cf-aig-collect-log-payload'], 'false');
   assert.equal(request.headers['cf-aig-skip-cache'], 'true');
   assert.equal(request.headers['cf-aig-max-attempts'], '1');

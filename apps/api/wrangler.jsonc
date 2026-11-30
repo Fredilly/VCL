@@ -37,7 +37,7 @@
     "AUTONOMOUS_LOOP_ENABLED": "true",
     "AUTONOMOUS_LOOP_PAID_EXPERIMENTS_ENABLED": "false",
     "AUTONOMOUS_LOOP_DAILY_BUDGET_USD": "0",
-    "SCOOP_AI_GATEWAY_ENABLED": "true"
+    "SCOOP_AI_GATEWAY_ENABLED": "false"
   },
   "ai": {
     "binding": "AI"

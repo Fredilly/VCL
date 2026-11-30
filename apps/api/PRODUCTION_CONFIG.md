@@ -48,6 +48,12 @@ Deployment secrets in GitHub Actions:
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_API_TOKEN`
 
+Cloudflare AI Gateway provider-native routing additionally requires an
+`CLOUDFLARE_AI_GATEWAY_RUN_TOKEN` with the Cloudflare `AI Gateway Run`
+permission. It is distinct from `CLOUDFLARE_API_TOKEN` (analytics/deploy access)
+and `AI_GATEWAY_API_KEY` (Vercel Jev access). Without it, Gateway inference stays
+disabled while hourly monitoring continues.
+
 ## Guardrail
 
 `apps/api/scripts/check-production-config.mjs` runs in CI and immediately before production deploy. It rejects benchmark mode, verified-product test mode, or committed verified-product test fixtures.

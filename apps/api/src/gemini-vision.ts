@@ -63,7 +63,7 @@ export class GeminiVisionProvider implements VisionProvider {
       try {
         const endpoint = this.gateway ? aiGatewayEndpoint(this.gateway, `v1/models/${this.model}:generateContent`) : `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
         return await fetch(endpoint, {
-          method: 'POST', headers: this.gateway ? aiGatewayHeaders(this.apiKey, 'google-ai-studio') : { 'Content-Type': 'application/json' },
+          method: 'POST', headers: this.gateway ? aiGatewayHeaders(this.apiKey, 'google-ai-studio', this.gateway.gatewayAuthToken) : { 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(15000),
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, ...images.map((image) => ({ inlineData: imagePart(image) }))] }], generationConfig: { responseMimeType: 'application/json', ...(schema ? { responseJsonSchema: schema } : {}), temperature: 0.2 } }),
         });

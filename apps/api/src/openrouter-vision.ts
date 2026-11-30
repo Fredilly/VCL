@@ -47,6 +47,7 @@ export class OpenRouterVisionProvider implements VisionProvider {
     // Any OpenAI-compatible chat-completions endpoint can serve this provider; the
     // AI gateway route exists so a deployment (or CI) is not tied to one vendor.
     private readonly endpoint = DEFAULT_OPENROUTER_ENDPOINT,
+    private readonly gatewayAuthToken?: string,
   ) {}
 
   async analyzeSelection(dataUrl: string, point?: SelectionPoint, detailDataUrl?: string): Promise<ObjectDescription> {
@@ -81,7 +82,7 @@ export class OpenRouterVisionProvider implements VisionProvider {
         method: 'POST',
         headers: {
           ...(this.endpoint.includes('.ai.cloudflare.com/v1/')
-            ? aiGatewayHeaders(this.apiKey, 'openrouter')
+            ? aiGatewayHeaders(this.apiKey, 'openrouter', this.gatewayAuthToken)
             : { 'Authorization': `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' }),
           'HTTP-Referer': 'https://scoop.article6.org',
           'X-Title': 'Scoop',
