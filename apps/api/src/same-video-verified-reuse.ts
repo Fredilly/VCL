@@ -648,7 +648,11 @@ export function probableRosterCandidates(input: {
   /** What the crop itself showed. A matching detail that shares nothing with it
    * is the model's own guess, not evidence about this object. */
   description?: ObjectDescription;
-}): Array<{ candidate: SameVideoCanonicalCandidate; similarity: number; confidence: number }> {
+  /** Opt-in: when nothing is specific enough, still surface the single strongest
+   * uncontradicted candidate as SIMILAR. Off by default so the stricter reading
+   * stays the default for every existing caller. */
+  allowDetailLess?: boolean;
+}): Array<{ candidate: SameVideoCanonicalCandidate; similarity: number; confidence: number; corroborated?: boolean }> {
   // The vocabulary the click itself supports. Title overlap is deliberately
   // absent: a shared word in a listing title neither qualifies a candidate nor
   // disqualifies one. What counts is a visual detail the comparison claims AND
@@ -666,12 +670,16 @@ export function probableRosterCandidates(input: {
     ...(input.description.visible_text ?? []),
     ...(input.description.style_attributes ?? []),
   ].flatMap((value) => Array.isArray(value) ? value : [value]))) : null;
-  return input.candidates.flatMap((candidate) => {
+  const admitted = input.candidates.flatMap((candidate) => {
     const comparison = input.comparisons.get(candidate.identity.canonical_key);
     if (!validComparison(comparison)) return [];
     if (comparison.similarity < PROBABLE_ROSTER_SIMILARITY || comparison.confidence < PROBABLE_ROSTER_CONFIDENCE) return [];
+    // Matching details are a ranking signal, never an admission ticket: a model that
+    // reports a strong similarity without enumerating parts still found the listing.
+    // Contradictions and the similarity/confidence floors below still exclude a
+    // candidate; absence of detail only means it cannot be preferred.
     const details = (comparison.matching_details ?? []).filter((detail) => distinctiveWords([detail]).length >= 2);
-    if (!details.length) return [];
+    if (!details.length && !input.allowDetailLess) return [];
     // Corroboration is a ranking signal, not a gate: the crop description does
     // not enumerate every visible part, so requiring a shared word rejected
     // honest matches ('rolled handles and front padlock' against a description
@@ -683,6 +691,19 @@ export function probableRosterCandidates(input: {
   }).sort((a, b) => Number(b.corroborated) - Number(a.corroborated) || b.similarity - a.similarity || b.confidence - a.confidence
     || a.candidate.identity.canonical_key.localeCompare(b.candidate.identity.canonical_key))
     .slice(0, PROBABLE_ROSTER_LIMIT);
+  if (admitted.length || !input.allowDetailLess) return admitted;
+  // Nothing was specific enough to prefer. Rather than answer with commerce alone, show
+  // the single strongest uncontradicted candidate as SIMILAR — likeness, not identity.
+  // This never fires while a detailed candidate exists, so the stricter reading wins
+  // whenever it is available.
+  const fallback = input.candidates.flatMap((candidate) => {
+    const comparison = input.comparisons.get(candidate.identity.canonical_key);
+    if (!validComparison(comparison)) return [];
+    if (comparison!.similarity < PROBABLE_ROSTER_SIMILARITY || comparison!.confidence < PROBABLE_ROSTER_CONFIDENCE) return [];
+    if (criticalContradictionKey(comparison!)) return [];
+    return [{ candidate, similarity: comparison!.similarity, confidence: comparison!.confidence, corroborated: false }];
+  }).sort((a, b) => b.similarity - a.similarity || b.confidence - a.confidence).slice(0, 1);
+  return fallback;
 }
 
 function validComparison(comparison: ImageComparison | undefined): comparison is ImageComparison {

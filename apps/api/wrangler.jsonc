@@ -21,6 +21,9 @@
     // (measured across Bagholic clicks); 0.9 is unreachable and the family round
     // never narrows. Confidence stays at the 0.9 default.
     "FAMILY_STRICT_SIMILARITY": "0.8",
+    // When no exact identity is verified, show the single strongest uncontradicted
+    // roster candidate as SIMILAR rather than returning commerce alone.
+    "SIMILAR_FALLBACK": "1",
     // Retain OpenRouter as the upstream provider and key source. When the
     // gateway flag is enabled, requests use its provider-native endpoint and
     // preserve OpenRouter's explicit no-collection / ZDR routing controls.
