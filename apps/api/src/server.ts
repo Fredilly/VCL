@@ -1236,7 +1236,12 @@ async function confirmSameVideoReuseWithImage(
     // One candidate can cost two image fetches (primary and fallback) plus a
     // sixth of a model call, so a naive one-per-row estimate overruns the ledger
     // and ends in image_budget, which reads as an oversized roster.
-    const affordable = Math.max(4, Math.min(ROSTER_VISUAL_CANDIDATE_LIMIT, Math.floor((ledger.remaining() - 6) / 1.6)));
+    // Measured on a 34-row roster: the family round spends most of the ledger before
+    // this runs, so sizing the shortlist from what is LEFT collapsed it to six rows and
+    // dropped whole families before comparison. Plan the click's ceiling from the
+    // invocation budget instead; the ledger still refuses excess requests and the click
+    // still abstains honestly if it runs out.
+    const affordable = Math.max(4, Math.min(ROSTER_VISUAL_CANDIDATE_LIMIT, Math.floor((ledger.limit - 12) / 1.6)));
     if (shortlisted.length > affordable) {
       const ranked = [...shortlisted].sort((a, b) =>
         (familyScore.get(rosterFamilyKey(b.identity)) ?? 0) - (familyScore.get(rosterFamilyKey(a.identity)) ?? 0));
