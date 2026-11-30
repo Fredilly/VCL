@@ -830,3 +830,19 @@ test('one billing refusal ends the interaction instead of repeating per batch', 
   assert.equal(result.billing?.max_tokens, 12000);
   assert.match(result.billing.message, /Insufficient credits/);
 });
+
+test('a reply cut off at the token cap is reported as truncation, not malformed JSON', async () => {
+  const { candidate, description } = example(apparelCases[0]);
+  const truncated = '{"source":{"category":{"value":"apparel","confidence":0.9,"basis":"image"}},"candidates":[{"index":0,"attr';
+  const { compareCandidateImages } = loadModule(filename, { fetch: async (url) => {
+    if (!String(url).includes('openrouter.ai') && !String(url).includes('ai-gateway')) {
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
+    }
+    return Response.json({ choices: [{ finish_reason: 'length', message: { content: truncated } }] });
+  } });
+  const result = await compareCandidateImages('key', 'model', image, description, [candidate], undefined, undefined,
+    { provider: 'openrouter', concurrency: 1, maxAttempts: 2 });
+  assert.equal(result.compared, 0);
+  assert.ok(result.failure_reasons.model_truncated >= 1, 'truncation must be distinguishable from a malformed reply');
+  assert.equal(result.failure_reasons.model_json ?? 0, 0);
+});

@@ -746,7 +746,7 @@ export async function compareCandidateImages(
       try {
         // One model call. Retries and recovery both go through this so the
         // request shape, usage accounting and timeouts stay identical.
-        const send = async (recovery: boolean): Promise<{ ok: boolean; status: number; text: string; retryAfterMs: number | null; structured?: boolean }> => {
+        const send = async (recovery: boolean): Promise<{ ok: boolean; status: number; text: string; retryAfterMs: number | null; structured?: boolean; truncated?: boolean }> => {
           usage.requests++;
           // Read once: a concurrent batch may switch the shared flag mid-request.
           const structured = structuredOutput;
@@ -817,7 +817,11 @@ export async function compareCandidateImages(
           const text = verificationProvider === 'openrouter'
             ? (typeof payload.choices?.[0]?.message?.content === 'string' ? payload.choices[0].message.content : '')
             : payload.candidates?.[0]?.content?.parts?.map((part: any) => part.text ?? '').join('');
-          return { ok: true, status: response.status, text: typeof text === 'string' ? text : '', retryAfterMs: null };
+          const finish = verificationProvider === 'openrouter'
+            ? String(payload.choices?.[0]?.finish_reason ?? '')
+            : String(payload.candidates?.[0]?.finishReason ?? '');
+          const truncated = /^(length|max_tokens)$/i.test(finish);
+          return { ok: true, status: response.status, text: typeof text === 'string' ? text : '', retryAfterMs: null, truncated };
         };
 
         // Bounded recovery: at most maxAttempts model calls per batch. A schema
@@ -841,7 +845,7 @@ export async function compareCandidateImages(
           // the privacy reroute below.
           if (budget.ledger && !budget.ledger.reserve('model')) { reason = 'subrequest_budget'; break; }
           await pace();
-          let result: { ok: boolean; status: number; text: string; retryAfterMs: number | null; structured?: boolean };
+          let result: { ok: boolean; status: number; text: string; retryAfterMs: number | null; structured?: boolean; truncated?: boolean };
           try {
             result = await send(attempt > 0);
           } catch (error) {
@@ -902,6 +906,14 @@ export async function compareCandidateImages(
           }
           const diagnostics: ComparisonDiagnostic[] = [];
           if (!result.text) { reason = 'model_empty'; delayMs = Math.min(15000, backoffMs * 2 ** attempt); continue; }
+          if (result.truncated) {
+            // The provider stopped at the token cap: the JSON is a valid prefix, not a
+            // malformed reply. Reporting it as model_json hides that the crop can never
+            // be scored under this reservation.
+            reason = 'model_truncated';
+            failure('model_truncated');
+            break;
+          }
           let attemptParsed: Map<number, ImageComparison>;
           try {
             attemptParsed = parseComparisons(parseModelJson(result.text), images.length, diagnostics);
