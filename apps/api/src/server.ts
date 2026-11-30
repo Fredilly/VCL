@@ -1060,7 +1060,10 @@ async function confirmSameVideoReuseWithImage(
   // it repeats those back as its own reading of the click, and that reading then
   // vetoes correctly matched roster products.
   const seen = rosterVerifierDescription(description);
-  const verifierConfig = { ...verifierOptions(env, useOpenRouter), pixelOnlySource: true };
+  // Reference images live in this Worker's own asset store; reading them directly
+  // avoids an HTTPS round-trip to ourselves, which is where roster rows were dying.
+  const readAsset = (assetKey: string) => learningImage(env, assetKey, true);
+  const verifierConfig = { ...verifierOptions(env, useOpenRouter), pixelOnlySource: true, readAsset };
 
   // Family round, before any page is fetched. One representative per family is
   // compared using the image the roster already carries; only the families still
@@ -1415,7 +1418,7 @@ async function confirmSameVideoReuseWithImage(
   if (verifierBroken && useOpenRouter && env.GEMINI_API_KEY) {
     const fallbackKey = env.GEMINI_API_KEY;
     const fallbackModel = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-    const fallbackConfig: VerifierOptions = { ...verifierOptions(env, false), pixelOnlySource: true };
+    const fallbackConfig: VerifierOptions = { ...verifierOptions(env, false), pixelOnlySource: true, readAsset };
     const retried = await compareCandidateImages(
       fallbackKey, fallbackModel, sourceImage, seen, rows.map((row) => row.product), undefined, budget, fallbackConfig,
     ).catch(() => null);
