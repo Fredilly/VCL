@@ -72,3 +72,17 @@ test('alert incidents deduplicate while active, reopen after recovery, and recla
     assert.deepEqual(await postJson('/automation-alert-reconcile', { active_keys: 'invalid' }), { error: 'invalid active alert keys' });
   } finally { db.close(); }
 });
+
+
+test('hourly snapshot retention removes only old derived records in bounded batches', async () => {
+  const { db, ledger } = ledgerInMemory();
+  try {
+    db.prepare('INSERT INTO autonomous_hourly VALUES (?,?,?,?,?)').run('2026-10-01T00:00:00.000Z','{}','[]','{}','2026-10-01T00:00:00.000Z');
+    const hour = '2026-11-30T09:00:00.000Z';
+    const response = await post(ledger, '/automation-record', { hour, snapshot: { hour } });
+    assert.equal(response.status, 200);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM autonomous_hourly').get().n, 1);
+    const oversized = await post(ledger, '/automation-record', { hour, snapshot: { text: 'x'.repeat(100001) } });
+    assert.equal(oversized.status, 413);
+  } finally { db.close(); }
+});

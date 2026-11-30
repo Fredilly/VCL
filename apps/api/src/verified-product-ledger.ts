@@ -354,6 +354,17 @@ export class VerifiedProductLedger {
     return JSON.parse(text) as T;
   }
 
+  // Conservative lifetime allowance for new learning blobs after this release.
+  // Existing assets are not deleted or counted as newly written bytes.
+  private async reserveLearningBytes(storage: VerifiedProductLedger['storage'], value: unknown): Promise<boolean> {
+    const bytes = new TextEncoder().encode(JSON.stringify(value)).byteLength;
+    const used = await storage.get<number>('learning:new-bytes-v1') ?? 0;
+    if (!Number.isSafeInteger(used) || used < 0 || bytes > 4 * 1024 * 1024 || used + bytes > 16 * 1024 * 1024) return false;
+    // Reserve before writing so partial failures cannot bypass the allowance.
+    await storage.put('learning:new-bytes-v1', used + bytes);
+    return true;
+  }
+
   private async writeLarge(storage: VerifiedProductLedger['storage'], key: string, value: unknown): Promise<void> {
     const text = JSON.stringify(value);
     // 16K UTF-16 characters remain safely below a DO value's 128 KiB limit.
@@ -373,12 +384,16 @@ export class VerifiedProductLedger {
       const bytes = Uint8Array.from(atob(image.data), c => c.charCodeAt(0));
       const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
       if (digest !== body.key) return Response.json({ error: 'Image digest mismatch' }, { status: 400 });
-      await this.serializeCanonicalWrite(async () => {
-        const existing = await this.readLarge<{ image: CatalogImage; kind: string }>(`asset:${body.key}`);
-        // An observation crop may never become a publicly served catalog asset.
-        if (!existing) await this.writeLarge(this.storage, `asset:${body.key}`, { image, kind: body.kind });
+      return await this.serializeCanonicalWrite(async () => {
+        // Existence check avoids loading every image chunk on duplicate uploads.
+        const existing = await this.storage.get<number>(`asset:${body.key}:chunks`);
+        if (!existing) {
+          const asset = { image, kind: body.kind };
+          if (!await this.reserveLearningBytes(this.storage, asset)) return Response.json({ error: 'Learning asset storage budget exhausted' }, { status: 429 });
+          await this.writeLarge(this.storage, `asset:${body.key}`, asset);
+        }
+        return Response.json({ accepted: true });
       });
-      return Response.json({ accepted: true });
     }
     if (path === '/learning/asset-get') {
       const body = await request.json() as { key: string; public_only?: boolean };
@@ -401,6 +416,9 @@ export class VerifiedProductLedger {
         if (!crop || !identity) return Response.json({ error: 'Missing durable crop or canonical identity' }, { status: 409 });
         const candidate = bundle.regression_case.candidates.find(row => row.identity.canonical_key === identity.canonical_key);
         if (!candidate) return Response.json({ error: 'Missing appearance mapping' }, { status: 409 });
+        const promotionIndex = await this.storage.get<string[]>('promotion:index') ?? [];
+        const cropPromotions = await this.storage.get<string[]>(`crop-promotions:${bundle.positive_observation.crop_asset}`) ?? [];
+        if (promotionIndex.length >= 256 || cropPromotions.length >= 32 || !await this.reserveLearningBytes(this.storage, bundle)) return Response.json({ error: 'Learning promotion storage budget exhausted' }, { status: 429 });
         const save = async (storage: VerifiedProductLedger['storage']) => {
           const content = contentKey(bundle.appearance.platform, bundle.appearance.content_ref);
           const mappings = await storage.get<VerifiedProductMapping[]>(content) ?? [];

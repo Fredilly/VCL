@@ -154,3 +154,11 @@ Promote a module only after a controlled whole-pipeline benchmark shows improvem
 - graceful-response rate.
 
 Result classes are `EXACT`, `SIMILAR`, and `RELATED`. `SPONSORED` is separate commercial metadata.
+
+## Cloudflare cost safety (mandatory)
+
+- Target zero additional Cloudflare charges above the existing $5 Workers subscription. Account overage limits are $0.01 each for Workers and Durable Objects; do not increase them without owner approval. These are not invoice guarantees and storage is not necessarily covered.
+- No new Durable Objects, alarms, persistent connections, background polling, unbounded retries, paid experiments, or new paid services without explicit approval.
+- Bound database scans and storage growth. Never repeatedly rescan historical learning records on cron; use indexed hourly summaries. Preserve source corrections and verified identities. Retain derived hourly snapshots for 30 days with bounded cleanup.
+- New learning blobs have a conservative 16 MiB lifetime write allowance (4 MiB per blob), not a measurement of existing storage or a Cloudflare billing cap. Fail closed on exhausted budgets. Do not reset counters to bypass limits.
+- Require measured cost, quality and latency evidence before enabling new retrieval or provider routes. Keep experiments at $0 unless approved.
