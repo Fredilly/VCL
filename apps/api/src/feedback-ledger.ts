@@ -337,6 +337,7 @@ export class FeedbackLedger {
       this.migrateDecisionColumn();
       this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_hourly (hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL, experiment_json TEXT NOT NULL, created_at TEXT NOT NULL)`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_alert (alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, claimed_at TEXT, sent_at TEXT)`);
+      this.ensureLearningCostIndex();
       return;
     }
     this.sql.exec(`
@@ -449,6 +450,13 @@ export class FeedbackLedger {
       }
     }
     this.sql.exec('INSERT OR IGNORE INTO _feedback_schema_migrations (version) VALUES (1)');
+    this.ensureLearningCostIndex();
+  }
+
+  private ensureLearningCostIndex(): void {
+    if (this.rows('SELECT version FROM _feedback_schema_migrations WHERE version = 3 LIMIT 1').length) return;
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_learning_created_at ON scoop_learning(created_at)');
+    this.sql.exec('INSERT OR IGNORE INTO _feedback_schema_migrations (version) VALUES (3)');
   }
 
   private rows(query: string, ...bindings: unknown[]): Record<string, unknown>[] {
@@ -749,7 +757,7 @@ export class FeedbackLedger {
         FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`;
       const decisions = this.rows(select, ...bindings);
       const routeSummary = body.summary_only === true
-        ? this.rows(`SELECT
+        ? this.rows(`WITH bounded_learning AS MATERIALIZED (SELECT * FROM scoop_learning ${hasWindow ? 'WHERE created_at >= ? AND created_at < ?' : ''} ORDER BY created_at DESC LIMIT ?) SELECT
             json_extract(l.decision_json, '$.routing.mode') AS mode,
             json_extract(l.decision_json, '$.routing.commerce_action') AS commerce_action,
             json_extract(l.decision_json, '$.routing.verification_action') AS verification_action,
@@ -766,9 +774,9 @@ export class FeedbackLedger {
               WHERE f.event_id=l.event_id AND f.feedback_type IN ('correct_match','useful'))) AS correct_feedback_count,
             SUM((SELECT COUNT(*) FROM feedback f JOIN result_context c ON c.event_id=f.event_id AND c.result_id=f.result_id
               WHERE f.event_id=l.event_id AND c.result_class='EXACT' AND f.feedback_type IN ('wrong_item','wrong_category','not_similar'))) AS false_exact_feedback_count
-          FROM scoop_learning l ${where ? `${where} AND` : 'WHERE'}
+          FROM bounded_learning l WHERE
             json_extract(l.decision_json, '$.routing.mode') IN ('router','fabric')
-          GROUP BY 1,2,3,4,5`, ...(hasWindow ? bindings.slice(0, 2) : []))
+          GROUP BY 1,2,3,4,5`, ...bindings)
         : [];
       return Response.json({ decisions, route_summary: routeSummary });
     }
@@ -776,8 +784,15 @@ export class FeedbackLedger {
     if (path === '/automation-record') {
       const body = await request.json().catch(() => null) as any;
       if (!body || typeof body.hour !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:00:00\.000Z$/.test(body.hour)) return Response.json({ error: 'invalid hour' }, { status: 400 });
+      const snapshot = JSON.stringify(body.snapshot ?? {});
+      const anomalies = JSON.stringify(body.anomalies ?? []);
+      const experiment = JSON.stringify(body.experiment ?? {});
+      if (snapshot.length > 100_000 || anomalies.length > 20_000 || experiment.length > 10_000) return Response.json({ error: 'Learning snapshot exceeds storage budget' }, { status: 413 });
       this.sql.exec(`INSERT OR IGNORE INTO autonomous_hourly(hour,snapshot_json,anomalies_json,experiment_json,created_at) VALUES(?,?,?,?,?)`,
-        body.hour, JSON.stringify(body.snapshot ?? {}).slice(0, 100_000), JSON.stringify(body.anomalies ?? []).slice(0, 20_000), JSON.stringify(body.experiment ?? {}).slice(0, 10_000), new Date().toISOString());
+        body.hour, snapshot, anomalies, experiment, new Date().toISOString());
+      // Keep 30 days of derived hourly snapshots; never delete source feedback or verified identities.
+      const cutoff = new Date(Date.parse(body.hour) - 30 * 86400_000).toISOString();
+      this.sql.exec('DELETE FROM autonomous_hourly WHERE hour IN (SELECT hour FROM autonomous_hourly WHERE hour < ? ORDER BY hour LIMIT 24)', cutoff);
       return Response.json({ accepted: true });
     }
 

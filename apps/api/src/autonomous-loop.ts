@@ -205,16 +205,26 @@ export async function runHourlyAnalysis(env: LoopEnv, now = Date.now(), fetcher:
   if ((priorRows?.rows ?? []).some((row: any) => row?.hour === window.key)) return { skipped: 'duplicate-hour', hour: window.key };
   const metrics = await fetchGatewayHourly(env, window.start, window.end, fetcher);
   const current = { ...(await correlateHour(env, metrics, window.key)), hour: window.key };
-  const routingWindow = await ledgerPost(env, '/decisions', { limit: 1, since: new Date(Date.parse(window.key) - 30 * 86400_000).toISOString(), until: window.end, summary_only: true });
-  current.route_summary = Array.isArray(routingWindow?.route_summary) ? routingWindow.route_summary : [];
   const history: Array<{ totals: { cost_usd: number; errors: number; gateway_requests: number; p95_latency_ms?: number }; scoop: { decisions: number; false_exact_feedback_count?: number } }> = Array.isArray(priorRows?.rows) ? priorRows.rows : [];
   const anomalies = detectAnomalies(current, history.map((r: any) => ({ ...r, hour: String(r.hour ?? '') })));
-  const routingEvaluations = evaluateRouting(current.route_summary);
+  // Merge bounded hourly aggregates rather than rescanning raw decisions. Older
+  // snapshots may contain overlapping 30-day summaries and must not be reused.
+  const hourlyRouteRows = [...history.filter((row: any) => row.route_window === 'hourly-v1' && !row.decisions_truncated), current.decisions_truncated ? null : current].filter(Boolean);
+  const combined = new Map<string, Record<string, any>>();
+  for (const row of hourlyRouteRows as any[]) for (const route of (row.route_summary ?? [])) {
+    const key = JSON.stringify([route.mode, route.commerce_action, route.verification_action, route.multiframe_action, route.canonical_retrieval_action]);
+    const group = combined.get(key) ?? { ...route, decisions: 0, avg_cost_usd: 0, avg_latency_ms: 0, exact_decisions: 0, wrong_feedback_count: 0, correct_feedback_count: 0, false_exact_feedback_count: 0 };
+    const n = Number(route.decisions ?? 0), old = Number(group.decisions);
+    for (const field of ['avg_cost_usd', 'avg_latency_ms']) group[field] = old + n ? (Number(group[field] ?? 0) * old + Number(route[field] ?? 0) * n) / (old + n) : 0;
+    for (const field of ['decisions', 'exact_decisions', 'wrong_feedback_count', 'correct_feedback_count', 'false_exact_feedback_count']) group[field] += Number(route[field] ?? 0);
+    combined.set(key, group);
+  }
+  const routingEvaluations = evaluateRouting([...combined.values()]);
   const findings = buildLearningFindings(window.key, anomalies, routingEvaluations, current.scoop);
   const routeEvidence = current.route_summary.reduce((sum: number, row: any) => sum + Number(row.decisions ?? 0), 0);
   const evaluation = { paid_experiments: 'disabled', external_calls: 0, route_comparisons: routingEvaluations.length, route_observations: routeEvidence,
     promotion_allowed: false, note: 'observational routing comparisons never promote model routes' };
-  await ledgerPost(env, '/automation-record', { hour: window.key, snapshot: { ...current, routing_evaluations: routingEvaluations, findings, evaluation }, anomalies, experiment: { allowed: false, reason: 'paid experiments disabled by policy' } });
+  await ledgerPost(env, '/automation-record', { hour: window.key, snapshot: { ...current, route_window: 'hourly-v1', routing_evaluations: routingEvaluations, findings, evaluation }, anomalies, experiment: { allowed: false, reason: 'paid experiments disabled by policy' } });
   console.info('Scoop hourly learning snapshot persisted', {
     hour: window.key,
     gateway_requests: current.totals.gateway_requests,
