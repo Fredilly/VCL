@@ -788,12 +788,35 @@ export class FeedbackLedger {
       return Response.json({ rows: records.reverse().map((row) => { try { return JSON.parse(String(row.snapshot_json)); } catch { return null; } }).filter(Boolean) });
     }
 
+    if (path === '/automation-alert-reconcile') {
+      const body = await request.json().catch(() => null) as { active_keys?: unknown } | null;
+      if (!Array.isArray(body?.active_keys) || body.active_keys.length > 100
+        || body.active_keys.some((key) => typeof key !== 'string' || key.length > 200 || !/^[a-z0-9:_-]+$/i.test(key))) {
+        return Response.json({ error: 'invalid active alert keys' }, { status: 400 });
+      }
+      const active = new Set(body.active_keys as string[]);
+      const current = this.rows(`SELECT alert_key FROM autonomous_alert WHERE status IN ('claimed','sent','pending')`);
+      let resolved = 0;
+      for (const row of current) {
+        const key = String(row.alert_key);
+        if (!active.has(key)) {
+          resolved += Array.from(this.sql.exec(`UPDATE autonomous_alert SET status='resolved', claimed_at=NULL WHERE alert_key=? AND status IN ('claimed','sent','pending') RETURNING alert_key`, key)).length;
+        }
+      }
+      return Response.json({ resolved });
+    }
+
     if (path === '/automation-alert-claim' || path === '/automation-alert-sent' || path === '/automation-alert-release') {
       const body = await request.json().catch(() => null) as { key?: unknown } | null;
       if (typeof body?.key !== 'string' || body.key.length > 200 || !/^[a-z0-9:_-]+$/i.test(body.key)) return Response.json({ error: 'invalid alert key' }, { status: 400 });
       const now = new Date().toISOString();
       if (path === '/automation-alert-claim') {
-        const inserted = Array.from(this.sql.exec('INSERT INTO autonomous_alert(alert_key,status,claimed_at) VALUES(?,?,?) ON CONFLICT(alert_key) DO NOTHING RETURNING alert_key', body.key, 'claimed', now)).length > 0;
+        const staleClaimCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+        const inserted = Array.from(this.sql.exec(`INSERT INTO autonomous_alert(alert_key,status,claimed_at) VALUES(?,?,?)
+          ON CONFLICT(alert_key) DO UPDATE SET status='claimed', claimed_at=excluded.claimed_at, sent_at=NULL
+          WHERE autonomous_alert.status IN ('pending','resolved')
+            OR (autonomous_alert.status='claimed' AND autonomous_alert.claimed_at < ?)
+          RETURNING alert_key`, body.key, 'claimed', now, staleClaimCutoff)).length > 0;
         return Response.json({ claimed: inserted });
       }
       if (path === '/automation-alert-sent') this.sql.exec('UPDATE autonomous_alert SET status=?, sent_at=? WHERE alert_key=? AND status=?', 'sent', now, body.key, 'claimed');

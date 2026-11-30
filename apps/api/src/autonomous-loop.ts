@@ -134,6 +134,11 @@ export type LearningFinding = {
   status: 'observed' | 'validated';
 };
 
+/** Use an incident key for alert delivery; the hourly anomaly key stays in evidence. */
+export function alertIncidentKey(hourlyKey: string): string {
+  return hourlyKey.replace(/:\d{4}-\d{2}-\d{2}T\d{2}:00:00(?:\.000)?Z$/, '');
+}
+
 export function evaluateRouting(routes: Array<Record<string, unknown>>) {
   const eligible: Array<Record<string, any>> = routes.map((route) => ({
     ...route,
@@ -223,19 +228,26 @@ export async function runHourlyAnalysis(env: LoopEnv, now = Date.now(), fetcher:
     persistence: 'success',
   });
   const critical = anomalies.filter((item) => item.severity === 'critical');
+  const activeAlertKeys = [...new Set(critical.map((item) => alertIncidentKey(item.key)))];
+  await ledgerPost(env, '/automation-alert-reconcile', { active_keys: activeAlertKeys });
   let alertsSent = 0;
   if (critical.length) {
     console.error('Scoop critical learning-loop findings', critical.map(({ key, text }) => ({ key, text })));
     if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID && env.FEEDBACK_LEDGER) {
       for (const alert of critical) {
-        const claim = await ledgerPost(env, '/automation-alert-claim', { key: alert.key });
+        const key = alertIncidentKey(alert.key);
+        const claim = await ledgerPost(env, '/automation-alert-claim', { key });
         if (!claim?.claimed) continue;
+        let delivered = false;
         try {
           await sendTelegram(env, alert, fetcher);
-          await ledgerPost(env, '/automation-alert-sent', { key: alert.key });
+          delivered = true;
+          await ledgerPost(env, '/automation-alert-sent', { key });
           alertsSent++;
         } catch {
-          await ledgerPost(env, '/automation-alert-release', { key: alert.key });
+          // A delivery may have succeeded even when the ledger acknowledgement
+          // failed. Keep the lease in that ambiguous case to avoid duplicating it.
+          if (!delivered) await ledgerPost(env, '/automation-alert-release', { key }).catch(() => null);
           console.error('Scoop critical Telegram notification failed; learning record is retained.');
         }
       }

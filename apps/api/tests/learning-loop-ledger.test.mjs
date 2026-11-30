@@ -55,3 +55,20 @@ test('automation findings persist in the existing hourly learning record and are
     assert.equal(data.rows[0].evaluation.paid_experiments, 'disabled');
   } finally { db.close(); }
 });
+
+test('alert incidents deduplicate while active, reopen after recovery, and reclaim stale claims', async () => {
+  const { db, ledger } = ledgerInMemory();
+  try {
+    const postJson = async (path, body) => (await post(ledger, path, body)).json();
+    assert.deepEqual(await postJson('/automation-alert-reconcile', { active_keys: ['gateway-errors'] }), { resolved: 0 });
+    assert.deepEqual(await postJson('/automation-alert-claim', { key: 'gateway-errors' }), { claimed: true });
+    assert.deepEqual(await postJson('/automation-alert-claim', { key: 'gateway-errors' }), { claimed: false });
+    assert.deepEqual(await postJson('/automation-alert-sent', { key: 'gateway-errors' }), { updated: true });
+    assert.deepEqual(await postJson('/automation-alert-reconcile', { active_keys: [] }), { resolved: 1 });
+    assert.deepEqual(await postJson('/automation-alert-claim', { key: 'gateway-errors' }), { claimed: true });
+
+    db.prepare('UPDATE autonomous_alert SET claimed_at=? WHERE alert_key=?').run(new Date(Date.now() - 11 * 60 * 1000).toISOString(), 'gateway-errors');
+    assert.deepEqual(await postJson('/automation-alert-claim', { key: 'gateway-errors' }), { claimed: true });
+    assert.deepEqual(await postJson('/automation-alert-reconcile', { active_keys: 'invalid' }), { error: 'invalid active alert keys' });
+  } finally { db.close(); }
+});

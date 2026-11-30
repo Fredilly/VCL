@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { completedHour, correlateHour, detectAnomalies, evaluateRouting, buildLearningFindings, fetchGatewayHourly, runHourlyAnalysis } from '../dist/src/autonomous-loop.js';
+import { completedHour, correlateHour, detectAnomalies, evaluateRouting, buildLearningFindings, alertIncidentKey, fetchGatewayHourly, runHourlyAnalysis } from '../dist/src/autonomous-loop.js';
 
 test('completedHour uses only the prior closed UTC hour', () => {
   assert.deepEqual(completedHour(Date.parse('2026-11-29T10:42:00Z')), {
     start: '2026-11-29T09:00:00.000Z', end: '2026-11-29T10:00:00.000Z', key: '2026-11-29T09:00:00.000Z',
   });
+});
+
+test('alert keys identify the incident, not the individual hourly sample', () => {
+  assert.equal(alertIncidentKey('gateway-errors:2026-11-30T09:00:00.000Z'), 'gateway-errors');
+  assert.equal(alertIncidentKey('gateway-errors:2026-11-30T09:00:00Z'), 'gateway-errors');
 });
 
 test('GraphQL analytics query is scoped to scoop and never requests payload fields', async () => {
@@ -90,6 +95,8 @@ test('hourly findings persist, keep paid experiments disabled, and notify only o
   const history = Array.from({ length: 8 }, () => ({ hour: 'old', totals: { cost_usd: 0.1, errors: 0, gateway_requests: 20, p95_latency_ms: 500 }, scoop: { decisions: 10, false_exact_feedback_count: 0 } }));
   const stored = [];
   const claimed = new Set();
+  const claimKeys = [];
+  const reconciledKeys = [];
   const telegram = [];
   const ledger = { idFromName: () => 'id', get: () => ({ fetch: async (url, init) => {
     const path = new URL(url).pathname;
@@ -97,7 +104,8 @@ test('hourly findings persist, keep paid experiments disabled, and notify only o
     if (path === '/automation-history') return Response.json({ rows: history });
     if (path === '/decisions') return Response.json({ decisions: [{ created_at: `${hour.slice(0, 14)}10:00.000Z`, feedback_count: 2, wrong_feedback_count: 2, false_exact_feedback_count: 2, correct_feedback_count: 0, state: 'RESULTS', latency_ms: 9000, verification_cost_usd: 0.03 }], route_summary: [] });
     if (path === '/automation-record') { stored.push(body); return Response.json({ accepted: true }); }
-    if (path === '/automation-alert-claim') { const ok = !claimed.has(body.key); claimed.add(body.key); return Response.json({ claimed: ok }); }
+    if (path === '/automation-alert-reconcile') { reconciledKeys.push(body.active_keys); return Response.json({ resolved: 0 }); }
+    if (path === '/automation-alert-claim') { claimKeys.push(body.key); const ok = !claimed.has(body.key); claimed.add(body.key); return Response.json({ claimed: ok }); }
     return Response.json({ updated: true });
   } }) };
   const env = { AUTONOMOUS_LOOP_ENABLED: 'true', CLOUDFLARE_ACCOUNT_ID: 'acct', CLOUDFLARE_API_TOKEN: 'analytics-token',
@@ -116,6 +124,8 @@ test('hourly findings persist, keep paid experiments disabled, and notify only o
   assert.equal(stored.length, 1);
   assert.equal(stored[0].snapshot.findings.some((finding) => finding.github_issue_draft?.body.includes('Acceptance criteria')), true);
   assert.equal(telegram.length, result.anomalies.filter((anomaly) => anomaly.severity === 'critical').length);
+  assert.equal(claimKeys.every((key) => !key.includes('2026-11-30')), true);
+  assert.deepEqual(reconciledKeys[0], [...new Set(result.anomalies.filter((anomaly) => anomaly.severity === 'critical').map((anomaly) => alertIncidentKey(anomaly.key)))]);
   assert.equal(result.anomalies.some((anomaly) => anomaly.key.startsWith('gateway-cost:')), true);
   assert.equal(telegram.some((message) => message.text.includes('cost spike')), false);
 });
