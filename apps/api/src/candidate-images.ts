@@ -600,6 +600,10 @@ export async function compareCandidateImages(
     // Without this each batch would reject the very reference images the caller
     // allowed, and every representative would fail with image_url.
     localReferenceHost: budget.localReferenceHost,
+    // The per-batch budget is a child of the invocation budget: anything the caller
+    // installed on it (the reference-store reader) must survive, or every row falls
+    // back to an HTTP fetch of this Worker's own URL.
+    readAsset: budget.readAsset,
   }));
   const imageCounts = batches.map((batch) => batch.reduce((sum, product) => sum + Math.max(1, candidateImageUrls(product, budget).length), 0));
 
