@@ -527,6 +527,8 @@ export type VerifierOptions = {
   pacingMs?: number;
   /** Reads this Worker's own reference store directly, keyed by asset digest. */
   readAsset?: (key: string) => Promise<{ mimeType: string; data: string } | null>;
+  /** Completion reservation per batch (default 3000; providers pre-authorise it). */
+  maxTokens?: number;
   /** Total model attempts per batch, including the first. 1 disables recovery. */
   maxAttempts?: number;
   /** Base backoff for retryable provider responses; doubles per attempt. */
@@ -562,6 +564,7 @@ export async function compareCandidateImages(
   const failure_reasons: Record<string, number> = {};
   const verificationProvider = options.provider ?? 'gemini';
   const providerEndpoint = options.endpoint ?? 'https://openrouter.ai/api/v1/chat/completions';
+  const verifierMaxTokens = Math.min(12000, Math.max(256, Math.trunc(options.maxTokens ?? 3000)));
   const isDefaultOpenRouter = providerEndpoint === 'https://openrouter.ai/api/v1/chat/completions';
   const isOpenRouterPrivacyRoute = verificationProvider === 'openrouter' && (isDefaultOpenRouter || options.gateway?.provider === 'openrouter');
   const concurrency = Math.max(1, Math.min(4, Math.trunc(options.concurrency ?? 2) || 2));
@@ -777,7 +780,7 @@ export async function compareCandidateImages(
                     ? { type: 'json_schema', json_schema: { name: 'candidate_comparison', strict: true, schema: VERIFIER_JSON_SCHEMA } }
                     : { type: 'json_object' },
                   temperature: 0,
-                  max_tokens: 12000,
+                  max_tokens: verifierMaxTokens,
                   usage: { include: true },
                 }),
               })
@@ -788,7 +791,7 @@ export async function compareCandidateImages(
                 // Keep this bounded below the former 25s serial-batch stall; failure
                 // remains an unknown comparison and never promotes a candidate.
                 method: 'POST', headers: options.gateway ? aiGatewayHeaders(apiKey, 'google-ai-studio', options.gateway.gatewayAuthToken) : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
-                body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: options.pixelOnlySource ? pixelSourceResponseSchema : responseSchema, temperature: 0, maxOutputTokens: 12000 } }),
+                body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: options.pixelOnlySource ? pixelSourceResponseSchema : responseSchema, temperature: 0, maxOutputTokens: verifierMaxTokens } }),
               });
           if (!response.ok) {
             // A provider that states when the quota resets knows better than a
