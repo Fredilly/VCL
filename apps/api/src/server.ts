@@ -3218,7 +3218,9 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             compared: sameVideoVisualCheck.compared + crossVideoVisualCheck.compared,
             image_failures: sameVideoVisualCheck.failures + crossVideoVisualCheck.failures,
             image_failure_reasons: { ...sameVideoVisualCheck.failure_reasons, ...crossVideoVisualCheck.failure_reasons },
-            ...(sameVideoVisualCheck.billing ? { billing: sameVideoVisualCheck.billing } : {}),
+            ...(sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing
+              ? { billing: sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing }
+              : {}),
             rejected: sameVideoVisualCheck.rejected ?? 0,
             contradictions: sameVideoVisualCheck.contradictions ?? {},
             top_scores: sameVideoVisualCheck.top_scores ?? [],
@@ -3591,6 +3593,12 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       }
       return jsonResponse({
         ...resolved,
+        verification: {
+          ...resolved.verification,
+          ...(sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing
+            ? { billing: sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing }
+            : {}),
+        },
         products: alphaPresentationProducts(dropUnrelatedCommerce(narrowedRosterProducts(attributedProducts, Boolean(sameVideoVisualCheck.retrieval?.family_stage?.advancing?.length))), env),
         feedback_learning: feedbackLearning,
         verified_mapping: {
