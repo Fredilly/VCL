@@ -47,6 +47,7 @@ export class OpenRouterVisionProvider implements VisionProvider {
     // Any OpenAI-compatible chat-completions endpoint can serve this provider; the
     // AI gateway route exists so a deployment (or CI) is not tied to one vendor.
     private readonly endpoint = DEFAULT_OPENROUTER_ENDPOINT,
+    private readonly gatewayAuthToken?: string,
   ) {}
 
   async analyzeSelection(dataUrl: string, point?: SelectionPoint, detailDataUrl?: string): Promise<ObjectDescription> {
@@ -81,7 +82,7 @@ export class OpenRouterVisionProvider implements VisionProvider {
         method: 'POST',
         headers: {
           ...(this.endpoint.includes('.ai.cloudflare.com/v1/')
-            ? aiGatewayHeaders(this.apiKey, 'openrouter')
+            ? aiGatewayHeaders(this.apiKey, 'openrouter', this.gatewayAuthToken)
             : { 'Authorization': `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' }),
           'HTTP-Referer': 'https://scoop.article6.org',
           'X-Title': 'Scoop',
@@ -96,9 +97,10 @@ export class OpenRouterVisionProvider implements VisionProvider {
               ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
             ],
           }],
-          // Only OpenRouter supports these routing controls. Do not send them
-          // to an independent OpenAI-compatible gateway.
-          ...(this.endpoint === DEFAULT_OPENROUTER_ENDPOINT ? {
+          // OpenRouter supports these upstream retention controls. Preserve
+          // them through Cloudflare's provider-native OpenRouter route, but do
+          // not send them to an unrelated OpenAI-compatible gateway.
+          ...(this.endpoint === DEFAULT_OPENROUTER_ENDPOINT || /gateway\.ai\.cloudflare\.com\/v1\/[^/]+\/[^/]+\/openrouter(?:\/|$)/.test(this.endpoint) ? {
             provider: { data_collection: 'deny', zdr: true },
           } : {}),
           response_format: { type: 'json_object' },

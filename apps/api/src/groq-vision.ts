@@ -93,7 +93,7 @@ export class GroqVisionProvider implements VisionProvider {
       response = await fetch(this.gateway ? aiGatewayEndpoint(this.gateway, 'chat/completions') : 'https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       signal: AbortSignal.timeout(15000),
-      headers: this.gateway ? aiGatewayHeaders(this.apiKey, 'groq') : { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+      headers: this.gateway ? aiGatewayHeaders(this.apiKey, 'groq', this.gateway.gatewayAuthToken) : { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: this.model,
         messages: [{ role: 'user', content: [

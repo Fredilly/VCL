@@ -15,7 +15,10 @@ export function loadModule(file, globals = {}) {
     }).outputText;
     vm.runInNewContext(source, { exports, URL, Request, Response, AbortSignal, AbortController, Uint8Array, TextDecoder, btoa, atob, crypto: globalThis.crypto,
       fetch: globalThis.fetch, setTimeout, clearTimeout, console,
-      require: (specifier) => load(resolve(dirname(filename), specifier.replace(/\.js$/, '.ts'))), ...globals }, { filename });
+      require: (specifier) => {
+        if (specifier === 'cloudflare:workers') return { WorkflowEntrypoint: class { constructor(_context, env) { this.env = env; } } };
+        return load(resolve(dirname(filename), specifier.replace(/\.js$/, '.ts')));
+      }, ...globals }, { filename });
     return exports;
   };
   return load(file);

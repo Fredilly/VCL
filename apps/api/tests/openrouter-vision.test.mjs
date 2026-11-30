@@ -41,6 +41,32 @@ test('uses OpenRouter Gemini Flash Lite with image input and reports cost', asyn
   assert.equal(result.provider_usage.cost_usd, 0.0002);
 });
 
+test('Cloudflare OpenRouter gateway keeps upstream zero-retention controls and metadata-only headers', async (t) => {
+  let request;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    request = { url: String(url), options };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(expected) } }], usage: { total_tokens: 2 } });
+  });
+  const endpoint = 'https://gateway.ai.cloudflare.com/v1/account/scoop/openrouter/chat/completions';
+  await new OpenRouterVisionProvider('test-key', 'google/gemini-3.5-flash-lite', endpoint, 'gateway-run-token').analyzeSelection(image);
+  assert.equal(request.url, endpoint);
+  assert.deepEqual(JSON.parse(request.options.body).provider, { data_collection: 'deny', zdr: true });
+  assert.equal(request.options.headers['cf-aig-authorization'], 'Bearer gateway-run-token');
+  assert.equal(request.options.headers['cf-aig-collect-log-payload'], 'false');
+  assert.equal(request.options.headers['cf-aig-skip-cache'], 'true');
+  assert.equal(request.options.headers['cf-aig-max-attempts'], '1');
+});
+
+test('generic OpenAI-compatible gateways do not receive OpenRouter-specific controls', async (t) => {
+  let request;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    request = { url: String(url), options };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(expected) } }], usage: { total_tokens: 2 } });
+  });
+  await new OpenRouterVisionProvider('test-key', 'vision-model', 'https://ai-gateway.example/v1/chat/completions').analyzeSelection(image);
+  assert.equal(JSON.parse(request.options.body).provider, undefined);
+});
+
 test('classifies exhausted OpenRouter credits as quota exhaustion', async (t) => {
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ error: { message: 'Insufficient credits or balance' } }, { status: 429 }));

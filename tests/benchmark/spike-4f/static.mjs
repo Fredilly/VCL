@@ -1,4 +1,8 @@
-import { resolveProducts } from '../../../apps/api/dist/src/server.js';
+import { loadModule } from '../../../apps/api/tests/helpers/load-ts.mjs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const { resolveProducts } = loadModule(resolve(fileURLToPath(new URL('../../../apps/api/src/server.ts', import.meta.url))));
 import { buildProductQueryVariants } from '../../../apps/api/dist/src/commerce.js';
 import { mergeFrameEvidence } from '../../../apps/api/dist/src/multi-frame-evidence.js';
 import { candidateKey } from '../../../apps/api/dist/src/candidate-images.js';

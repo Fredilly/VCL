@@ -20,6 +20,7 @@ import { resolveEtsyCredentials, type EtsyCredentials } from './etsy-credentials
 import { SerpApiCommerceProvider } from './serpapi-commerce.js';
 import { BraveCommerceProvider } from './brave-commerce.js';
 import { resolveBraveCredentials } from './brave-credentials.js';
+import { runHourlyAnalysis } from './autonomous-loop.js';
 import { routeWithJev, routerInput, type CanonicalRetrievalAction, type JevRouterTelemetry } from './jev-router.js';
 import { routeWithJevFabric } from './jev-fabric.js';
 import type { WorkersAiBinding } from './jev.js';
@@ -53,6 +54,13 @@ export { VerifiedProductLedger } from './verified-product-ledger.js';
 export { AdminAccessLedger } from './admin-access.js';
 
 export interface Env {
+  AUTONOMOUS_LOOP_ENABLED?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_API_TOKEN?: string;
+  /** Optional, least-purpose token with Cloudflare AI Gateway Run permission. */
+  CLOUDFLARE_AI_GATEWAY_RUN_TOKEN?: string;
   GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
   VISION_PROVIDER?: string;
@@ -84,7 +92,6 @@ export interface Env {
   VISIBLE_TEXT_QUERY_V2?: string;
   AI_GATEWAY_API_KEY?: string;
   SCOOP_AI_GATEWAY_ENABLED?: string;
-  CLOUDFLARE_ACCOUNT_ID?: string;
   ALPHA_ENABLED?: string;
   ALPHA_ATTRIBUTION_SECRET?: string;
   ALPHA_FEEDBACK_ADMIN_TOKEN?: string;
@@ -102,6 +109,8 @@ export interface Env {
   ALPHA_INVITE_SECRET?: string;
   ALPHA_ACCESS_LEDGER?: AlphaAccessNamespaceLike;
   VERIFIED_PRODUCT_LEDGER?: VerifiedProductLedgerNamespaceLike;
+  AUTONOMOUS_LOOP_MAX_EXPERIMENT_USD?: string;
+  AUTONOMOUS_LOOP_DAILY_BUDGET_USD?: string;
   ADMIN_ACCESS_LEDGER?: AdminAccessNamespaceLike;
   VERIFIER_CONCURRENCY?: string;
   VERIFIER_PACING_MS?: string;
@@ -153,14 +162,15 @@ export function sharesIdentity(product: { title?: string | null; model?: string 
   return shared >= 2;
 }
 
-export function verifierOptions(env: Pick<Env, 'VERIFIER_CONCURRENCY' | 'VERIFIER_PACING_MS' | 'VERIFIER_MAX_ATTEMPTS' | 'VERIFIER_STRUCTURED_OUTPUT' | 'SCOOP_AI_GATEWAY_ENABLED' | 'CLOUDFLARE_ACCOUNT_ID'> & { OPENROUTER_BASE_URL?: string; PRIVACY_FALLBACK_MODEL?: string; VERIFIER_TIME_BUDGET_MS?: string }, useOpenRouter: boolean): VerifierOptions {
+export function verifierOptions(env: Pick<Env, 'VERIFIER_CONCURRENCY' | 'VERIFIER_PACING_MS' | 'VERIFIER_MAX_ATTEMPTS' | 'VERIFIER_STRUCTURED_OUTPUT' | 'SCOOP_AI_GATEWAY_ENABLED' | 'CLOUDFLARE_ACCOUNT_ID' | 'CLOUDFLARE_AI_GATEWAY_RUN_TOKEN'> & { OPENROUTER_BASE_URL?: string; PRIVACY_FALLBACK_MODEL?: string; VERIFIER_TIME_BUDGET_MS?: string }, useOpenRouter: boolean): VerifierOptions {
   const concurrency = Number(env.VERIFIER_CONCURRENCY);
   const pacing = Number(env.VERIFIER_PACING_MS);
   const attempts = Number(env.VERIFIER_MAX_ATTEMPTS);
   return {
     provider: useOpenRouter ? 'openrouter' : 'gemini',
-    ...(env.SCOOP_AI_GATEWAY_ENABLED === 'true' && env.CLOUDFLARE_ACCOUNT_ID ? { gateway: {
+    ...(env.SCOOP_AI_GATEWAY_ENABLED === 'true' && env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN ? { gateway: {
       accountId: env.CLOUDFLARE_ACCOUNT_ID, gatewayId: 'scoop' as const, provider: useOpenRouter ? 'openrouter' as const : 'google-ai-studio' as const,
+      gatewayAuthToken: env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN,
     } } : {}),
     ...(env.OPENROUTER_BASE_URL ? { endpoint: env.OPENROUTER_BASE_URL } : {}),
     ...(env.PRIVACY_FALLBACK_MODEL ? { privacyFallbackModel: env.PRIVACY_FALLBACK_MODEL } : {}),
@@ -2137,7 +2147,12 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
+export default { async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+  if (env.AUTONOMOUS_LOOP_ENABLED !== 'true') return;
+  ctx.waitUntil(runHourlyAnalysis(env).catch((error) => {
+    console.error('Scoop hourly learning analysis failed.', error instanceof Error ? error.message : 'unknown error');
+  }));
+}, async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
   const path = new URL(request.url).pathname;
   if (request.method === 'GET' && path === '/health') {
@@ -2150,6 +2165,15 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
   }
   if (request.method === 'GET' && path === '/admin/status') {
     return jsonResponse(await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? ''));
+  }
+  if (request.method === 'GET' && path === '/admin/learning-loop/report') {
+    const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
+    if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const stub = env.FEEDBACK_LEDGER?.get(env.FEEDBACK_LEDGER.idFromName('alpha-feedback-v1'));
+    if (!stub) return jsonResponse({ error: 'Learning ledger unavailable' }, 503);
+    const response = await stub.fetch('https://feedback-ledger/automation-history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limit: 24 }) });
+    if (!response.ok) return jsonResponse({ error: 'Learning report unavailable' }, 503);
+    return jsonResponse(await response.json());
   }
   if (request.method === 'GET' && /^\/product-reference\/[a-f0-9]{64}$/.test(path)) {
     const image = await learningImage(env, path.split('/').pop()!, true).catch(() => null);
@@ -2524,22 +2548,22 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
       }
       type ActiveVisionProvider = OpenRouterVisionProvider | GeminiVisionProvider | GroqVisionProvider | CloudflareVisionProvider;
       type NamedVisionProvider = { name: VisionProviderName; provider: ActiveVisionProvider };
-      const gatewayEnabled = env.SCOOP_AI_GATEWAY_ENABLED === 'true' && Boolean(env.CLOUDFLARE_ACCOUNT_ID);
+      const gatewayEnabled = env.SCOOP_AI_GATEWAY_ENABLED === 'true' && Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN);
       const openaiVision = env.VISION_PROVIDER === 'openrouter' ? openAIVisionCredentials(env) : null;
       const gatewayOpenRouterEndpoint = gatewayEnabled && env.CLOUDFLARE_ACCOUNT_ID && env.OPENROUTER_API_KEY
-        ? `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/scoop/openrouter`
+        ? `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/scoop/openrouter/chat/completions`
         : undefined;
       const openrouter = openaiVision
-        ? { name: 'openrouter' as const, provider: new OpenRouterVisionProvider(openaiVision.key, openaiVision.model, gatewayOpenRouterEndpoint ?? openaiVision.endpoint) }
+        ? { name: 'openrouter' as const, provider: new OpenRouterVisionProvider(openaiVision.key, openaiVision.model, gatewayOpenRouterEndpoint ?? openaiVision.endpoint, gatewayEnabled ? env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN : undefined) }
         : null;
       const gemini = env.GEMINI_API_KEY ? { name: 'gemini' as const, provider: new GeminiVisionProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL, gatewayEnabled ? {
-        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'google-ai-studio',
+        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'google-ai-studio', gatewayAuthToken: env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN,
       } : undefined) } : null;
       const groq38 = env.GROQ_API_KEY ? { name: 'groq-3.8' as const, provider: new GroqVisionProvider(env.GROQ_API_KEY, 'qwen/qwen3.8-27b', gatewayEnabled ? {
-        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'groq',
+        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'groq', gatewayAuthToken: env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN,
       } : undefined) } : null;
       const groq36 = env.GROQ_API_KEY ? { name: 'groq-3.6' as const, provider: new GroqVisionProvider(env.GROQ_API_KEY, 'qwen/qwen3.6-27b', gatewayEnabled ? {
-        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'groq',
+        accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'groq', gatewayAuthToken: env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN,
       } : undefined) } : null;
       const cloudflare = env.AI ? { name: 'cloudflare' as const, provider: new CloudflareVisionProvider(env.AI) } : null;
       const preferred: Array<NamedVisionProvider | null> = env.VISION_PROVIDER === 'openrouter'
@@ -3137,6 +3161,15 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
           verification_usage: sameVideoVisualCheck.usage ?? crossVideoVisualCheck.usage,
           commerce_calls: refreshed.commerce_calls,
           verified_canonical_key: verifiedMapping.canonical_key ?? null,
+          routing: routing && routing.telemetry ? {
+            mode: routing.telemetry.request_schema_version === 'jev-fabric-v1' ? 'fabric' : 'router',
+            commerce_action: routing.commerce_action,
+            verification_action: routing.verification_action,
+            multiframe_action: routing.telemetry.multiframe_action,
+            canonical_retrieval_action: routing.canonical_retrieval_action ?? 'HYBRID',
+            failed: routing.telemetry.failed,
+            latency_ms: routing.telemetry.latency_ms,
+          } : null,
           context: {
             platform: context?.platform ?? null,
             content_ref: contentRef,
@@ -3466,6 +3499,15 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
             price: product.price ?? null,
           })),
         } : undefined,
+        routing: routing && routing.telemetry ? {
+          mode: routing.telemetry.request_schema_version === 'jev-fabric-v1' ? 'fabric' : 'router',
+          commerce_action: routing.commerce_action,
+          verification_action: routing.verification_action,
+          multiframe_action: routing.telemetry.multiframe_action,
+          canonical_retrieval_action: routing.canonical_retrieval_action ?? 'HYBRID',
+          failed: routing.telemetry.failed,
+          latency_ms: routing.telemetry.latency_ms,
+        } : null,
         context: {
           platform: context?.platform ?? null,
           content_ref: contentRef,

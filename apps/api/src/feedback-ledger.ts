@@ -335,9 +335,16 @@ export class FeedbackLedger {
     const version = Array.from(this.sql.exec('SELECT version FROM _feedback_schema_migrations WHERE version = 1 LIMIT 1')).length;
     if (version) {
       this.migrateDecisionColumn();
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_hourly (hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL, experiment_json TEXT NOT NULL, created_at TEXT NOT NULL)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS autonomous_alert (alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, claimed_at TEXT, sent_at TEXT)`);
       return;
     }
     this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS autonomous_hourly (
+        hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL,
+        experiment_json TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS autonomous_alert (alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, claimed_at TEXT, sent_at TEXT);
       CREATE TABLE IF NOT EXISTS result_context (
         event_id TEXT NOT NULL,
         session_id TEXT,
@@ -409,6 +416,10 @@ export class FeedbackLedger {
         verified_canonical_key TEXT,
         decision_json TEXT,
         created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS autonomous_hourly (
+        hour TEXT PRIMARY KEY, snapshot_json TEXT NOT NULL, anomalies_json TEXT NOT NULL,
+        experiment_json TEXT NOT NULL, created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_feedback_event ON feedback(event_id);
       CREATE INDEX IF NOT EXISTS idx_feedback_type ON feedback(feedback_type);
@@ -719,16 +730,98 @@ export class FeedbackLedger {
 
 
     if (path === '/decisions') {
-      const body = await request.json().catch(() => ({})) as { limit?: unknown };
+      const body = await request.json().catch(() => ({})) as { limit?: unknown; since?: unknown; until?: unknown; summary_only?: unknown };
       const limit = Math.min(500, Math.max(1, Math.trunc(Number(body.limit) || 100)));
-      const decisions = this.rows(`
-        SELECT l.event_id, l.content_ref, l.timestamp_ms, l.state, l.verified_canonical_key,
+      const hasWindow = typeof body.since === 'string' && typeof body.until === 'string' && Number.isFinite(Date.parse(body.since)) && Number.isFinite(Date.parse(body.until)) && Date.parse(body.until) > Date.parse(body.since);
+      const where = hasWindow ? 'WHERE l.created_at >= ? AND l.created_at < ?' : '';
+      const bindings = hasWindow ? [body.since, body.until, limit] : [limit];
+      const select = body.summary_only === true
+        ? `SELECT l.state, l.latency_ms, l.verification_cost_usd, l.created_at,
+             (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count,
+             (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id AND f.feedback_type IN ('wrong_item','wrong_category','not_similar')) AS wrong_feedback_count,
+             (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id AND f.feedback_type IN ('correct_match','useful')) AS correct_feedback_count,
+             (SELECT COUNT(*) FROM feedback f JOIN result_context c ON c.event_id=f.event_id AND c.result_id=f.result_id
+               WHERE f.event_id=l.event_id AND c.result_class='EXACT' AND f.feedback_type IN ('wrong_item','wrong_category','not_similar')) AS false_exact_feedback_count
+           FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`
+        : `SELECT l.event_id, l.content_ref, l.timestamp_ms, l.state, l.verified_canonical_key,
                l.latency_ms, l.verification_cost_usd, l.decision_json, l.created_at,
                (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count
-        FROM scoop_learning l
-        ORDER BY l.created_at DESC
-        LIMIT ?`, limit);
-      return Response.json({ decisions });
+        FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`;
+      const decisions = this.rows(select, ...bindings);
+      const routeSummary = body.summary_only === true
+        ? this.rows(`SELECT
+            json_extract(l.decision_json, '$.routing.mode') AS mode,
+            json_extract(l.decision_json, '$.routing.commerce_action') AS commerce_action,
+            json_extract(l.decision_json, '$.routing.verification_action') AS verification_action,
+            json_extract(l.decision_json, '$.routing.multiframe_action') AS multiframe_action,
+            json_extract(l.decision_json, '$.routing.canonical_retrieval_action') AS canonical_retrieval_action,
+            COUNT(*) AS decisions,
+            AVG(l.latency_ms) AS avg_latency_ms,
+            AVG(l.verification_cost_usd) AS avg_cost_usd,
+            SUM(CASE WHEN json_extract(l.decision_json, '$.routing.failed') = 1 THEN 1 ELSE 0 END) AS routing_failures,
+            SUM(CASE WHEN EXISTS (SELECT 1 FROM result_context c WHERE c.event_id=l.event_id AND c.result_class='EXACT') THEN 1 ELSE 0 END) AS exact_decisions,
+            SUM((SELECT COUNT(*) FROM feedback f JOIN result_context c ON c.event_id=f.event_id AND c.result_id=f.result_id
+              WHERE f.event_id=l.event_id AND f.feedback_type IN ('wrong_item','wrong_category','not_similar'))) AS wrong_feedback_count,
+            SUM((SELECT COUNT(*) FROM feedback f JOIN result_context c ON c.event_id=f.event_id AND c.result_id=f.result_id
+              WHERE f.event_id=l.event_id AND f.feedback_type IN ('correct_match','useful'))) AS correct_feedback_count,
+            SUM((SELECT COUNT(*) FROM feedback f JOIN result_context c ON c.event_id=f.event_id AND c.result_id=f.result_id
+              WHERE f.event_id=l.event_id AND c.result_class='EXACT' AND f.feedback_type IN ('wrong_item','wrong_category','not_similar'))) AS false_exact_feedback_count
+          FROM scoop_learning l ${where ? `${where} AND` : 'WHERE'}
+            json_extract(l.decision_json, '$.routing.mode') IN ('router','fabric')
+          GROUP BY 1,2,3,4,5`, ...(hasWindow ? bindings.slice(0, 2) : []))
+        : [];
+      return Response.json({ decisions, route_summary: routeSummary });
+    }
+
+    if (path === '/automation-record') {
+      const body = await request.json().catch(() => null) as any;
+      if (!body || typeof body.hour !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:00:00\.000Z$/.test(body.hour)) return Response.json({ error: 'invalid hour' }, { status: 400 });
+      this.sql.exec(`INSERT OR IGNORE INTO autonomous_hourly(hour,snapshot_json,anomalies_json,experiment_json,created_at) VALUES(?,?,?,?,?)`,
+        body.hour, JSON.stringify(body.snapshot ?? {}).slice(0, 100_000), JSON.stringify(body.anomalies ?? []).slice(0, 20_000), JSON.stringify(body.experiment ?? {}).slice(0, 10_000), new Date().toISOString());
+      return Response.json({ accepted: true });
+    }
+
+    if (path === '/automation-history') {
+      const body = await request.json().catch(() => ({})) as { limit?: unknown };
+      const limit = Math.min(24, Math.max(1, Math.trunc(Number(body.limit) || 24)));
+      const records = this.rows(`SELECT snapshot_json FROM autonomous_hourly ORDER BY hour DESC LIMIT ?`, limit);
+      return Response.json({ rows: records.reverse().map((row) => { try { return JSON.parse(String(row.snapshot_json)); } catch { return null; } }).filter(Boolean) });
+    }
+
+    if (path === '/automation-alert-reconcile') {
+      const body = await request.json().catch(() => null) as { active_keys?: unknown } | null;
+      if (!Array.isArray(body?.active_keys) || body.active_keys.length > 100
+        || body.active_keys.some((key) => typeof key !== 'string' || key.length > 200 || !/^[a-z0-9:_-]+$/i.test(key))) {
+        return Response.json({ error: 'invalid active alert keys' }, { status: 400 });
+      }
+      const active = new Set(body.active_keys as string[]);
+      const current = this.rows(`SELECT alert_key FROM autonomous_alert WHERE status IN ('claimed','sent','pending')`);
+      let resolved = 0;
+      for (const row of current) {
+        const key = String(row.alert_key);
+        if (!active.has(key)) {
+          resolved += Array.from(this.sql.exec(`UPDATE autonomous_alert SET status='resolved', claimed_at=NULL WHERE alert_key=? AND status IN ('claimed','sent','pending') RETURNING alert_key`, key)).length;
+        }
+      }
+      return Response.json({ resolved });
+    }
+
+    if (path === '/automation-alert-claim' || path === '/automation-alert-sent' || path === '/automation-alert-release') {
+      const body = await request.json().catch(() => null) as { key?: unknown } | null;
+      if (typeof body?.key !== 'string' || body.key.length > 200 || !/^[a-z0-9:_-]+$/i.test(body.key)) return Response.json({ error: 'invalid alert key' }, { status: 400 });
+      const now = new Date().toISOString();
+      if (path === '/automation-alert-claim') {
+        const staleClaimCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+        const inserted = Array.from(this.sql.exec(`INSERT INTO autonomous_alert(alert_key,status,claimed_at) VALUES(?,?,?)
+          ON CONFLICT(alert_key) DO UPDATE SET status='claimed', claimed_at=excluded.claimed_at, sent_at=NULL
+          WHERE autonomous_alert.status IN ('pending','resolved')
+            OR (autonomous_alert.status='claimed' AND autonomous_alert.claimed_at < ?)
+          RETURNING alert_key`, body.key, 'claimed', now, staleClaimCutoff)).length > 0;
+        return Response.json({ claimed: inserted });
+      }
+      if (path === '/automation-alert-sent') this.sql.exec('UPDATE autonomous_alert SET status=?, sent_at=? WHERE alert_key=? AND status=?', 'sent', now, body.key, 'claimed');
+      else this.sql.exec('UPDATE autonomous_alert SET status=?, claimed_at=NULL WHERE alert_key=? AND status=?', 'pending', body.key, 'claimed');
+      return Response.json({ updated: true });
     }
 
     if (path === '/report') {

@@ -537,6 +537,7 @@ export async function compareCandidateImages(
   const verificationProvider = options.provider ?? 'gemini';
   const providerEndpoint = options.endpoint ?? 'https://openrouter.ai/api/v1/chat/completions';
   const isDefaultOpenRouter = providerEndpoint === 'https://openrouter.ai/api/v1/chat/completions';
+  const isOpenRouterPrivacyRoute = verificationProvider === 'openrouter' && (isDefaultOpenRouter || options.gateway?.provider === 'openrouter');
   const concurrency = Math.max(1, Math.min(4, Math.trunc(options.concurrency ?? 2) || 2));
   const pacingMs = Math.max(0, Math.min(5000, options.pacingMs ?? 0));
   const maxAttempts = Math.max(1, Math.min(3, Math.trunc(options.maxAttempts ?? 2) || 2));
@@ -728,7 +729,7 @@ export async function compareCandidateImages(
               : providerEndpoint, {
                 method: 'POST',
                 headers: {
-                  ...(options.gateway?.provider === 'openrouter' ? aiGatewayHeaders(apiKey, 'openrouter') : { 'Authorization': `Bearer ${apiKey}` }),
+                  ...(options.gateway?.provider === 'openrouter' ? aiGatewayHeaders(apiKey, 'openrouter', options.gateway.gatewayAuthToken) : { 'Authorization': `Bearer ${apiKey}` }),
                   'Content-Type': 'application/json',
                   'HTTP-Referer': 'https://scoop.article6.org',
                   'X-Title': 'Scoop',
@@ -743,9 +744,9 @@ export async function compareCandidateImages(
                       : { type: 'image_url', image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` } }) },
                   ],
                   // Match recognition's no-training / zero-retention routing for every
-                  // verifier attempt. These are OpenRouter routing fields; sending them
-                  // to another OpenAI-compatible gateway can be rejected outright.
-                  ...(isDefaultOpenRouter ? { provider: { data_collection: 'deny', zdr: true } } : {}),
+                  // OpenRouter attempt, including Cloudflare's provider-native route.
+                  // Other generic gateways must not receive provider-specific fields.
+                  ...(isOpenRouterPrivacyRoute ? { provider: { data_collection: 'deny', zdr: true } } : {}),
                   response_format: structured
                     ? { type: 'json_schema', json_schema: { name: 'candidate_comparison', strict: true, schema: VERIFIER_JSON_SCHEMA } }
                     : { type: 'json_object' },
@@ -760,7 +761,7 @@ export async function compareCandidateImages(
                 // A verifier result is useful only while the interaction is still live.
                 // Keep this bounded below the former 25s serial-batch stall; failure
                 // remains an unknown comparison and never promotes a candidate.
-                method: 'POST', headers: options.gateway ? aiGatewayHeaders(apiKey, 'google-ai-studio') : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
+                method: 'POST', headers: options.gateway ? aiGatewayHeaders(apiKey, 'google-ai-studio', options.gateway.gatewayAuthToken) : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(12000),
                 body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: options.pixelOnlySource ? pixelSourceResponseSchema : responseSchema, temperature: 0, maxOutputTokens: 12000 } }),
               });
           if (!response.ok) {
@@ -828,7 +829,7 @@ export async function compareCandidateImages(
           }
           if (!result.ok) {
             reason = `model_http_${result.status}`;
-            if (result.status === 404 && verificationProvider === 'openrouter' && isDefaultOpenRouter
+            if (result.status === 404 && isOpenRouterPrivacyRoute
               && activeModel !== privacyFallbackModel && !privacyUnavailable) {
               // 404 may mean that none of this model's endpoints satisfy ZDR.
               // Reserve the extra model call; fail closed if there is no budget.
@@ -840,7 +841,7 @@ export async function compareCandidateImages(
               attempt--; // this is routing recovery, not a malformed response retry
               continue;
             }
-            if (result.status === 404 && verificationProvider === 'openrouter' && isDefaultOpenRouter) {
+            if (result.status === 404 && isOpenRouterPrivacyRoute) {
               // The fallback model itself is unavailable under the same policy:
               // stop routing for this click and say so, without blaming the
               // provider's availability.
