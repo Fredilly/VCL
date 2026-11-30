@@ -3428,15 +3428,17 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         // recognition step actually named, never to a brand alone.
         resolved.query?.model ?? description.model_candidate ?? '',
       ].filter(Boolean).join(' '));
-      if (anchorTokens.length) {
-        const before = resolved.products.length;
-        resolved.products = resolved.products.filter((product) =>
-          product.result_class !== 'RELATED' || sharesIdentity(product, anchorTokens));
-        const dropped = before - resolved.products.length;
-        if (dropped > 0) {
-          resolved.verification.contradictions['related_without_identity_evidence'] =
-            (resolved.verification.contradictions['related_without_identity_evidence'] ?? 0) + dropped;
-        }
+      // With no identity anchor there is nothing an unverified marketplace row can be
+      // checked against, so every RELATED row is an unrelated listing wearing the
+      // click's timestamp. Measured on an out-of-roster frame: five commerce rows
+      // survived, including a bag from a different family.
+      const beforeAnchor = resolved.products.length;
+      resolved.products = resolved.products.filter((product) => product.result_class !== 'RELATED'
+        || (anchorTokens.length > 0 && sharesIdentity(product, anchorTokens)));
+      const dropped = beforeAnchor - resolved.products.length;
+      if (dropped > 0) {
+        resolved.verification.contradictions['related_without_identity_evidence'] =
+          (resolved.verification.contradictions['related_without_identity_evidence'] ?? 0) + dropped;
       }
       if (rosterSuggestions.length) {
         const suggested = new Set(rosterSuggestions.map(product => product.destination));
