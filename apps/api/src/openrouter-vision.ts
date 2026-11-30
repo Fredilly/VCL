@@ -96,9 +96,10 @@ export class OpenRouterVisionProvider implements VisionProvider {
               ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
             ],
           }],
-          // Only OpenRouter supports these routing controls. Do not send them
-          // to an independent OpenAI-compatible gateway.
-          ...(this.endpoint === DEFAULT_OPENROUTER_ENDPOINT ? {
+          // OpenRouter supports these upstream retention controls. Preserve
+          // them through Cloudflare's provider-native OpenRouter route, but do
+          // not send them to an unrelated OpenAI-compatible gateway.
+          ...(this.endpoint === DEFAULT_OPENROUTER_ENDPOINT || /gateway\.ai\.cloudflare\.com\/v1\/[^/]+\/[^/]+\/openrouter(?:\/|$)/.test(this.endpoint) ? {
             provider: { data_collection: 'deny', zdr: true },
           } : {}),
           response_format: { type: 'json_object' },

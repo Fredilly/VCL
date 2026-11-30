@@ -551,6 +551,26 @@ test('gateway 404 does not trigger OpenRouter privacy reroute', async () => {
   assert.equal(result.failure_reasons.model_privacy_reroute, undefined);
 });
 
+test('Cloudflare OpenRouter gateway verifier retains ZDR controls and metadata-only logging', async () => {
+  const { candidate, description, comparison } = example(apparelCases[0]);
+  const endpoint = 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter/chat/completions';
+  let request;
+  const { compareCandidateImages } = loadModule(filename, { fetch: async (url, options) => {
+    if (String(url) !== endpoint) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
+    request = { headers: options.headers, body: JSON.parse(options.body) };
+    return Response.json({ choices: [{ message: { content: JSON.stringify({
+      source: comparison.source, candidates: [{ index: 0, attributes: comparison.candidate, ...comparison }],
+    }) } }] });
+  } });
+  const result = await compareCandidateImages('key', 'google/gemini-3.5-flash-lite', image, description, [candidate], undefined, undefined,
+    { provider: 'openrouter', gateway: { accountId: 'acct', gatewayId: 'scoop', provider: 'openrouter' }, maxAttempts: 1 });
+  assert.equal(result.compared, 1);
+  assert.deepEqual(request.body.provider, { data_collection: 'deny', zdr: true });
+  assert.equal(request.headers['cf-aig-collect-log-payload'], 'false');
+  assert.equal(request.headers['cf-aig-skip-cache'], 'true');
+  assert.equal(request.headers['cf-aig-max-attempts'], '1');
+});
+
 test('OpenRouter fallback 404 stops additional batches rather than searching blindly', async () => {
   const { candidate, description } = example(apparelCases[0]);
   let modelCalls = 0;

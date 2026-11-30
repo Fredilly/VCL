@@ -80,15 +80,13 @@ test('learning findings use feedback as evidence and do not treat predictions as
 
 test('hour is idempotent and no-op when autonomous loop is disabled', async () => {
   assert.deepEqual(await runHourlyAnalysis({ AUTONOMOUS_LOOP_ENABLED: 'false' }), { skipped: 'disabled' });
-  const state = { value: JSON.stringify({ lastCompletedHour: completedHour().key }) };
-  const env = { AUTONOMOUS_LOOP_ENABLED: 'true', AUTONOMOUS_LOOP_STATE: { idFromName: () => 'id', get: () => ({ fetch: async (_url, init) => init.method === 'GET' ? Response.json({ value: state.value }) : assert.fail('duplicate state write') }) } };
+  const env = { AUTONOMOUS_LOOP_ENABLED: 'true', FEEDBACK_LEDGER: { idFromName: () => 'id', get: () => ({ fetch: async () => Response.json({ rows: [{ hour: completedHour().key }] }) }) } };
   const result = await runHourlyAnalysis(env);
   assert.equal(result.skipped, 'duplicate-hour');
 });
 
 test('hourly findings persist, keep paid experiments disabled, and notify only on deduplicated critical signals', async () => {
   const hour = '2026-11-30T09:00:00.000Z';
-  const state = { value: '{}' };
   const history = Array.from({ length: 8 }, () => ({ hour: 'old', totals: { cost_usd: 0.1, errors: 0, gateway_requests: 20, p95_latency_ms: 500 }, scoop: { decisions: 10, false_exact_feedback_count: 0 } }));
   const stored = [];
   const claimed = new Set();
@@ -103,11 +101,7 @@ test('hourly findings persist, keep paid experiments disabled, and notify only o
     return Response.json({ updated: true });
   } }) };
   const env = { AUTONOMOUS_LOOP_ENABLED: 'true', CLOUDFLARE_ACCOUNT_ID: 'acct', CLOUDFLARE_API_TOKEN: 'analytics-token',
-    TELEGRAM_BOT_TOKEN: 'bot-token', TELEGRAM_CHAT_ID: 'chat-id', FEEDBACK_LEDGER: ledger,
-    AUTONOMOUS_LOOP_STATE: { idFromName: () => 'state', get: () => ({ fetch: async (_url, init) => {
-      if (init.method === 'GET') return Response.json({ value: state.value });
-      state.value = JSON.parse(init.body).value; return Response.json({ value: state.value });
-    } }) } };
+    TELEGRAM_BOT_TOKEN: 'bot-token', TELEGRAM_CHAT_ID: 'chat-id', FEEDBACK_LEDGER: ledger };
   const result = await runHourlyAnalysis(env, Date.parse('2026-11-30T10:30:00Z'), async (url, init) => {
     if (String(url) === 'https://api.cloudflare.com/client/v4/graphql') {
       const row = { count: 10, sum: { cost: 2, tokensIn: 100, tokensOut: 50, erroredRequests: 8 }, dimensions: { gateway: 'scoop', provider: 'google', model: 'vision', datetimeHour: hour, durationMs: 9000, error: 1 } };
@@ -124,4 +118,21 @@ test('hourly findings persist, keep paid experiments disabled, and notify only o
   assert.equal(telegram.length, result.anomalies.filter((anomaly) => anomaly.severity === 'critical').length);
   assert.equal(result.anomalies.some((anomaly) => anomaly.key.startsWith('gateway-cost:')), true);
   assert.equal(telegram.some((message) => message.text.includes('cost spike')), false);
+});
+
+test('missing notification credentials do not block hourly learning persistence', async () => {
+  const hour = '2026-11-30T09:00:00.000Z';
+  const stored = [];
+  const ledger = { idFromName: () => 'id', get: () => ({ fetch: async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path === '/automation-history') return Response.json({ rows: [] });
+    if (path === '/decisions') return Response.json({ decisions: [], route_summary: [] });
+    if (path === '/automation-record') { stored.push(JSON.parse(init.body)); return Response.json({ accepted: true }); }
+    return Response.json({ updated: true });
+  } }) };
+  const result = await runHourlyAnalysis({ AUTONOMOUS_LOOP_ENABLED: 'true', CLOUDFLARE_ACCOUNT_ID: 'acct', CLOUDFLARE_API_TOKEN: 'analytics-token', FEEDBACK_LEDGER: ledger },
+    Date.parse('2026-11-30T10:30:00Z'), async () => Response.json({ data: { viewer: { accounts: [{ gateway: [] }] } } }));
+  assert.equal(result.hour, hour);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].snapshot.evaluation.paid_experiments, 'disabled');
 });

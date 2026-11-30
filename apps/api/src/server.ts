@@ -20,8 +20,7 @@ import { resolveEtsyCredentials, type EtsyCredentials } from './etsy-credentials
 import { SerpApiCommerceProvider } from './serpapi-commerce.js';
 import { BraveCommerceProvider } from './brave-commerce.js';
 import { resolveBraveCredentials } from './brave-credentials.js';
-import { ScoopAutonomousWorkflow } from './workflow-entry.js';
-export { ScoopAutonomousWorkflow };
+import { runHourlyAnalysis } from './autonomous-loop.js';
 import { routeWithJev, routerInput, type CanonicalRetrievalAction, type JevRouterTelemetry } from './jev-router.js';
 import { routeWithJevFabric } from './jev-fabric.js';
 import type { WorkersAiBinding } from './jev.js';
@@ -29,7 +28,6 @@ import { resolveJevBinding } from './jev-binding.js';
 import { normalizeAlphaTelemetry, recordAlphaFeedback, recordAlphaScoop } from './alpha-telemetry.js';
 import { applyFeedbackPenalties, fetchDecisionRecords, evidenceFingerprint, feedbackCandidateKey, feedbackFamily, feedbackPenalties, feedbackReport, feedbackReviewItem, persistFeedback, persistFeedbackContext, resolveFeedbackReview, FEEDBACK_RANKING_POLICY, type DurableObjectNamespaceLike } from './feedback-ledger.js';
 export { FeedbackLedger } from './feedback-ledger.js';
-export { AutonomousLoopState } from './feedback-ledger.js';
 import { persistAlphaLearning } from './alpha-learning.js';
 import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerceClick, verifyAttributionToken } from './commerce-attribution.js';
 import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
@@ -57,8 +55,6 @@ export { AdminAccessLedger } from './admin-access.js';
 
 export interface Env {
   AUTONOMOUS_LOOP_ENABLED?: string;
-  AUTONOMOUS_LOOP_STATE?: import('./feedback-ledger.js').LoopStateNamespaceLike;
-  AUTONOMOUS_LOOP_WORKFLOW?: { create(options: { id: string; params: unknown }): Promise<unknown> };
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
@@ -2148,10 +2144,11 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export default { async scheduled(controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
-  if (env.AUTONOMOUS_LOOP_ENABLED !== 'true' || !env.AUTONOMOUS_LOOP_WORKFLOW) return;
-  const hour = new Date(Math.floor(controller.scheduledTime / 3_600_000) * 3_600_000).toISOString();
-  ctx.waitUntil(env.AUTONOMOUS_LOOP_WORKFLOW.create({ id: `scoop-hour-${hour}`, params: { scheduled_hour: hour } }));
+export default { async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+  if (env.AUTONOMOUS_LOOP_ENABLED !== 'true') return;
+  ctx.waitUntil(runHourlyAnalysis(env).catch((error) => {
+    console.error('Scoop hourly learning analysis failed.', error instanceof Error ? error.message : 'unknown error');
+  }));
 }, async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
   const path = new URL(request.url).pathname;
@@ -2551,7 +2548,7 @@ export default { async scheduled(controller: { scheduledTime: number; cron: stri
       const gatewayEnabled = env.SCOOP_AI_GATEWAY_ENABLED === 'true' && Boolean(env.CLOUDFLARE_ACCOUNT_ID);
       const openaiVision = env.VISION_PROVIDER === 'openrouter' ? openAIVisionCredentials(env) : null;
       const gatewayOpenRouterEndpoint = gatewayEnabled && env.CLOUDFLARE_ACCOUNT_ID && env.OPENROUTER_API_KEY
-        ? `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/scoop/openrouter`
+        ? `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/scoop/openrouter/chat/completions`
         : undefined;
       const openrouter = openaiVision
         ? { name: 'openrouter' as const, provider: new OpenRouterVisionProvider(openaiVision.key, openaiVision.model, gatewayOpenRouterEndpoint ?? openaiVision.endpoint) }

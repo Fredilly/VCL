@@ -47,15 +47,16 @@ test('Gemini vision request uses documented v1 path, x-goog-api-key and native p
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('OpenRouter gateway request retains bearer authentication and response parsing', async () => {
+test('OpenRouter gateway uses the documented chat endpoint and retains bearer authentication and response parsing', async () => {
   const originalFetch = globalThis.fetch; let request;
   globalThis.fetch = async (url, init) => { request = { url: String(url), init }; return Response.json({ choices: [{ message: { content: '{"category":"shoe"}' } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }); };
   try {
-    const provider = new OpenRouterVisionProvider('or-secret', 'google/gemini-2.5-flash-lite', 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter');
+    const provider = new OpenRouterVisionProvider('or-secret', 'google/gemini-2.5-flash-lite', 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter/chat/completions');
     const result = await provider.analyzeSelection('data:image/png;base64,aGVsbG8=');
-    assert.equal(request.url, 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter');
+    assert.equal(request.url, 'https://gateway.ai.cloudflare.com/v1/acct/scoop/openrouter/chat/completions');
     assert.equal(request.init.headers.Authorization, 'Bearer or-secret');
     assert.equal(request.init.headers['cf-aig-collect-log-payload'], 'false');
+    assert.deepEqual(JSON.parse(request.init.body).provider, { data_collection: 'deny', zdr: true });
     assert.equal(result.category, 'shoe');
   } finally { globalThis.fetch = originalFetch; }
 });

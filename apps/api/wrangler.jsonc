@@ -20,10 +20,9 @@
     // (measured across Bagholic clicks); 0.9 is unreachable and the family round
     // never narrows. Confidence stays at the 0.9 default.
     "FAMILY_STRICT_SIMILARITY": "0.8",
-    // Pinned explicitly: a stale value from an earlier deployment survived the
-    // config removal and silently kept the verifier on the gateway. The provider
-    // treats this exact string as "native OpenRouter", which is what applies the
-    // zero-retention routing block.
+    // Retain OpenRouter as the upstream provider and key source. When the
+    // gateway flag is enabled, requests use its provider-native endpoint and
+    // preserve OpenRouter's explicit no-collection / ZDR routing controls.
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1/chat/completions",
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
     "BRAVE_ENABLED": "false",
@@ -35,9 +34,10 @@
     "VERIFIED_PRODUCT_TEST_MODE": "false",
     "SCOOP_SIMILAR_ONLY": "true",
     "VISUAL_PRODUCT_INDEX": "false",
-    "AUTONOMOUS_LOOP_ENABLED": "false",
+    "AUTONOMOUS_LOOP_ENABLED": "true",
     "AUTONOMOUS_LOOP_PAID_EXPERIMENTS_ENABLED": "false",
-    "AUTONOMOUS_LOOP_DAILY_BUDGET_USD": "0"
+    "AUTONOMOUS_LOOP_DAILY_BUDGET_USD": "0",
+    "SCOOP_AI_GATEWAY_ENABLED": "true"
   },
   "ai": {
     "binding": "AI"
@@ -59,10 +59,6 @@
       {
         "name": "ADMIN_ACCESS_LEDGER",
         "class_name": "AdminAccessLedger"
-      },
-      {
-        "name": "AUTONOMOUS_LOOP_STATE",
-        "class_name": "AutonomousLoopState"
       }
     ]
   },
@@ -82,17 +78,6 @@
     {
       "tag": "v4-admin-access",
       "new_sqlite_classes": ["AdminAccessLedger"]
-    },
-    {
-      "tag": "v5-autonomous-loop-state",
-      "new_sqlite_classes": ["AutonomousLoopState"]
-    }
-  ],
-  "workflows": [
-    {
-      "name": "scoop-autonomous-hourly",
-      "binding": "AUTONOMOUS_LOOP_WORKFLOW",
-      "class_name": "ScoopAutonomousWorkflow"
     }
   ],
   "triggers": { "crons": ["0 * * * *"] },

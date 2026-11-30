@@ -7,17 +7,6 @@ export type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
   get(id: unknown): DurableObjectStubLike;
 };
-export type LoopStateNamespaceLike = {
-  idFromName(name: string): unknown;
-  get(id: unknown): { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
-};
-type LoopStateStorage = {
-  get<T>(key: string): Promise<T | undefined>;
-  put(key: string, value: unknown): Promise<void>;
-  setAlarm(timestamp: number): Promise<void>;
-  deleteAll(): Promise<void>;
-};
-type LoopStateObjectState = { storage: LoopStateStorage };
 
 export type FeedbackLedgerEnv = {
   FEEDBACK_LEDGER?: DurableObjectNamespaceLike;
@@ -332,26 +321,6 @@ export function applyFeedbackPenalties(
     || (a.identity_key ?? a.id).localeCompare(b.identity_key ?? b.id)
     || a.id.localeCompare(b.id));
   return { products: adjusted, penalized, suppressed, signal_levels };
-}
-
-export class AutonomousLoopState {
-  private readonly state: LoopStateObjectState;
-  constructor(state: LoopStateObjectState) { this.state = state; }
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    const key = `loop:${url.pathname.slice(1).replace(/[^a-z0-9._-]/gi, '').slice(0, 100)}`;
-    if (request.method === 'GET') return Response.json({ value: await this.state.storage.get<string>(key) ?? null });
-    if (request.method === 'PUT') {
-      const body = await request.json().catch(() => null) as { value?: unknown; ttl?: unknown } | null;
-      if (typeof body?.value !== 'string' || body.value.length > 100_000) return Response.json({ error: 'invalid value' }, { status: 400 });
-      const ttl = Math.max(60, Math.min(14 * 86400, Math.trunc(Number(body.ttl) || 14 * 86400)));
-      await this.state.storage.put(key, body.value);
-      await this.state.storage.setAlarm(Date.now() + ttl * 1000);
-      return Response.json({ stored: true });
-    }
-    return new Response('Method not allowed', { status: 405 });
-  }
-  async alarm() { await this.state.storage.deleteAll(); }
 }
 
 export class FeedbackLedger {

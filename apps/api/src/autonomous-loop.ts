@@ -1,14 +1,9 @@
-import type { DurableObjectNamespaceLike, LoopStateNamespaceLike } from './feedback-ledger.js';
+import type { DurableObjectNamespaceLike } from './feedback-ledger.js';
 
 export type GatewayMetricRow = {
   count?: number;
   sum?: { cost?: number; tokensIn?: number; tokensOut?: number; erroredRequests?: number; requests?: number; errors?: number };
   dimensions?: { gateway?: string; provider?: string; model?: string; error?: number; durationMs?: number; datetimeHour?: string };
-};
-
-export type LoopState = {
-  lastCompletedHour?: string;
-  recentAlertKeys?: Array<{ key: string; sentAt: number }>;
 };
 
 export type LoopEnv = {
@@ -18,8 +13,6 @@ export type LoopEnv = {
   TELEGRAM_CHAT_ID?: string;
   FEEDBACK_LEDGER?: DurableObjectNamespaceLike;
   AUTONOMOUS_LOOP_ENABLED?: string;
-  AUTONOMOUS_LOOP_STATE?: LoopStateNamespaceLike;
-  AUTOMATION_TRIGGER_TOKEN?: string;
 };
 
 const GQL = `query GatewayHourly($accountTag: string!, $limit: uint64!, $start: Time!, $end: Time!) {
@@ -203,16 +196,13 @@ export function buildLearningFindings(hour: string, anomalies: ReturnType<typeof
 export async function runHourlyAnalysis(env: LoopEnv, now = Date.now(), fetcher: typeof fetch = fetch) {
   if (env.AUTONOMOUS_LOOP_ENABLED !== 'true') return { skipped: 'disabled' };
   const window = completedHour(now);
-  const state = env.AUTONOMOUS_LOOP_STATE;
-  let prior: LoopState = {};
-  try { prior = JSON.parse((await loopStateRequest(state, 'GET', 'state'))?.value ?? '{}'); } catch { prior = {}; }
-  if (prior.lastCompletedHour === window.key) return { skipped: 'duplicate-hour', hour: window.key };
+  const priorRows = await ledgerPost(env, '/automation-history', { limit: 24 });
+  if ((priorRows?.rows ?? []).some((row: any) => row?.hour === window.key)) return { skipped: 'duplicate-hour', hour: window.key };
   const metrics = await fetchGatewayHourly(env, window.start, window.end, fetcher);
   const current = { ...(await correlateHour(env, metrics, window.key)), hour: window.key };
   const routingWindow = await ledgerPost(env, '/decisions', { limit: 1, since: new Date(Date.parse(window.key) - 30 * 86400_000).toISOString(), until: window.end, summary_only: true });
   current.route_summary = Array.isArray(routingWindow?.route_summary) ? routingWindow.route_summary : [];
-  const historyRows = await ledgerPost(env, '/automation-history', { limit: 24 });
-  const history: Array<{ totals: { cost_usd: number; errors: number; gateway_requests: number; p95_latency_ms?: number }; scoop: { decisions: number; false_exact_feedback_count?: number } }> = Array.isArray(historyRows?.rows) ? historyRows.rows : [];
+  const history: Array<{ totals: { cost_usd: number; errors: number; gateway_requests: number; p95_latency_ms?: number }; scoop: { decisions: number; false_exact_feedback_count?: number } }> = Array.isArray(priorRows?.rows) ? priorRows.rows : [];
   const anomalies = detectAnomalies(current, history.map((r: any) => ({ ...r, hour: String(r.hour ?? '') })));
   const routingEvaluations = evaluateRouting(current.route_summary);
   const findings = buildLearningFindings(window.key, anomalies, routingEvaluations, current.scoop);
@@ -232,16 +222,13 @@ export async function runHourlyAnalysis(env: LoopEnv, now = Date.now(), fetcher:
           await sendTelegram(env, alert, fetcher);
           await ledgerPost(env, '/automation-alert-sent', { key: alert.key });
           alertsSent++;
-        } catch (error) {
+        } catch {
           await ledgerPost(env, '/automation-alert-release', { key: alert.key });
-          throw error;
+          console.error('Scoop critical Telegram notification failed; learning record is retained.');
         }
       }
     }
   }
-  const updated: LoopState = { lastCompletedHour: window.key,
-    recentAlertKeys: (prior.recentAlertKeys ?? []).filter((item) => Date.now() - item.sentAt < 7 * 86400_000).slice(-200) };
-  await loopStateRequest(state, 'PUT', 'state', JSON.stringify(updated));
   return { hour: window.key, current, anomalies, alerts_sent: alertsSent, findings_count: findings.length, routing_evaluations: routingEvaluations, evaluation };
 }
 
@@ -252,13 +239,4 @@ async function sendTelegram(env: Pick<LoopEnv, 'TELEGRAM_BOT_TOKEN' | 'TELEGRAM_
     signal: AbortSignal.timeout(8_000),
   });
   if (!response.ok) throw new Error('Telegram critical notification failed');
-}
-
-async function loopStateRequest(ns: LoopStateNamespaceLike | undefined, method: 'GET' | 'PUT', key: string, value?: string): Promise<{ value?: string } | null> {
-  if (!ns) return null;
-  const stub = ns.get(ns.idFromName('scoop-autonomous-loop-v1'));
-  const response = await stub.fetch(`https://autonomous-loop/${key}`, { method, headers: { 'content-type': 'application/json' },
-    ...(method === 'PUT' ? { body: JSON.stringify({ value, ttl: 14 * 86400 }) } : {}) });
-  if (!response.ok) throw new Error('autonomous loop state unavailable');
-  return response.json();
 }
