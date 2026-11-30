@@ -1656,7 +1656,10 @@ async function confirmSameVideoReuseWithImage(
       }, {} as Record<string, number>),
       ...(familyStage ? { family_stage: familyStage } : {}) },
     comparisons: Object.fromEntries(comparisons),
+    // Every compared row, with its canonical key: without the key a captured click
+    // cannot be replayed offline, because scores cannot be attributed to a SKU.
     top_scores: [...comparisons].map(([key, comparison]) => ({
+      k: key.slice(0, 120),
       t: String(shortlisted.find((row) => row.identity.canonical_key === key)?.identity.model ?? key).slice(0, 56),
       s: comparison.similarity, c: comparison.confidence,
     })).sort((a, b) => b.s - a.s).slice(0, 40),
