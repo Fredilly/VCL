@@ -1636,7 +1636,7 @@ async function confirmSameVideoReuseWithImage(
     top_scores: [...comparisons].map(([key, comparison]) => ({
       t: String(shortlisted.find((row) => row.identity.canonical_key === key)?.identity.model ?? key).slice(0, 56),
       s: comparison.similarity, c: comparison.confidence,
-    })).sort((a, b) => b.s - a.s).slice(0, 8),
+    })).sort((a, b) => b.s - a.s).slice(0, 40),
     ...(headToHead ? { head_to_head: headToHead } : {}),
     compared: shortlistCost + images.compared + (retryVerification?.compared ?? 0) + roundCompared,
     failures: images.failures + (retryVerification?.failures ?? 0),
