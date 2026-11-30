@@ -4,6 +4,7 @@
   "main": "src/server.ts",
   "compatibility_date": "2026-09-11",
   "workers_dev": true,
+  "preview_urls": true,
   // Preserve dashboard-managed environment selection, including EBAY_ENVIRONMENT.
   "keep_vars": true,
   "observability": {
@@ -37,7 +38,7 @@
     "AUTONOMOUS_LOOP_ENABLED": "true",
     "AUTONOMOUS_LOOP_PAID_EXPERIMENTS_ENABLED": "false",
     "AUTONOMOUS_LOOP_DAILY_BUDGET_USD": "0",
-    "SCOOP_AI_GATEWAY_ENABLED": "true"
+    "SCOOP_AI_GATEWAY_ENABLED": "false"
   },
   "ai": {
     "binding": "AI"
@@ -94,6 +95,10 @@
     }
   ],
   "routes": [
+    {
+      "pattern": "article6.org/*",
+      "zone_name": "article6.org"
+    },
     {
       "pattern": "api.vcl.article6.org",
       "custom_domain": true

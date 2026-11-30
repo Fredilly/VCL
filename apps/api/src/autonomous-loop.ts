@@ -210,6 +210,18 @@ export async function runHourlyAnalysis(env: LoopEnv, now = Date.now(), fetcher:
   const evaluation = { paid_experiments: 'disabled', external_calls: 0, route_comparisons: routingEvaluations.length, route_observations: routeEvidence,
     promotion_allowed: false, note: 'observational routing comparisons never promote model routes' };
   await ledgerPost(env, '/automation-record', { hour: window.key, snapshot: { ...current, routing_evaluations: routingEvaluations, findings, evaluation }, anomalies, experiment: { allowed: false, reason: 'paid experiments disabled by policy' } });
+  console.info('Scoop hourly learning snapshot persisted', {
+    hour: window.key,
+    gateway_requests: current.totals.gateway_requests,
+    gateway_errors: current.totals.errors,
+    tokens_in: current.totals.tokens_in,
+    tokens_out: current.totals.tokens_out,
+    cost_usd: current.totals.cost_usd,
+    decisions: current.scoop.decisions,
+    finding_count: findings.length,
+    paid_experiments: false,
+    persistence: 'success',
+  });
   const critical = anomalies.filter((item) => item.severity === 'critical');
   let alertsSent = 0;
   if (critical.length) {
