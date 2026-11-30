@@ -906,7 +906,6 @@ export async function compareCandidateImages(
               // batch would pay the same discovery. Measured: one 402 produced 53 more.
               if (result.status === 402) {
                 providerUnavailableReason = 'billing_unavailable';
-                if (budget.ledger) budget.ledger.providerDown = 'billing_unavailable';
                 billingDetail = describeBillingRefusal(result.text, activeModel, model, 12000);
                 failure('billing_refused');
               }

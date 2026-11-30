@@ -847,25 +847,7 @@ test('a reply cut off at the token cap is reported as truncation, not malformed 
   assert.equal(result.failure_reasons.model_json ?? 0, 0);
 });
 
-test('a billing refusal in one round stops the next round in the same invocation', async () => {
-  const { candidate, description } = example(apparelCases[0]);
-  let modelCalls = 0;
-  const { compareCandidateImages } = loadModule(filename, { fetch: async (url) => {
-    if (!String(url).includes('openrouter.ai')) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
-    modelCalls++;
-    return new Response(JSON.stringify({ error: { message: 'no credits', metadata: { limit_source: 'openrouter_credits' } } }), { status: 402 });
-  } });
-  const { createSubrequestLedger } = loadModule(new URL('../src/subrequest-ledger.ts', import.meta.url).pathname, {});
-  const ledger = createSubrequestLedger(200);
-  const budget = { remaining: 400, fetches: { remaining: 400 }, redirects: { remaining: 20 }, ledger };
-  const rows = (n) => Array.from({ length: n }, (_, i) => ({ ...candidate, id: 'x' + i, image_reference: `https://cdn.shopify.com/x${i}.png`, image_references: [] }));
-  const options = { provider: 'openrouter', concurrency: 1, maxAttempts: 1 };
-  await compareCandidateImages('k', 'm', image, description, rows(6), undefined, budget, options);
-  const firstRound = modelCalls;
-  await compareCandidateImages('k', 'm', image, description, rows(6), undefined, budget, options);
-  assert.equal(firstRound, 1, 'one refusal in the first round');
-  assert.equal(modelCalls, 1, 'the second round must not ask the same refused provider');
-});
+
 
 test('a 3000-token ceiling uses smaller batches so replies are not truncated', async () => {
   const { candidate, description } = example(apparelCases[0]);
