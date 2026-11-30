@@ -3492,6 +3492,14 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           compared: sameVideoVisualCheck.compared,
           family: sameVideoVisualCheck.retrieval?.family_stage ?? null,
           shortlist: sameVideoVisualCheck.retrieval?.coverage?.preview ?? null,
+          coverage: sameVideoVisualCheck.retrieval?.coverage
+            ? { shortlisted: sameVideoVisualCheck.retrieval.coverage.shortlisted,
+              compared: sameVideoVisualCheck.retrieval.coverage.compared,
+              skipped: sameVideoVisualCheck.retrieval.coverage.skipped,
+              preview: (sameVideoVisualCheck.retrieval.coverage.preview ?? []).slice(0, 40) }
+            : null,
+          unresolved: (sameVideoVisualCheck.retrieval?.unresolved_keys ?? []).slice(0, 40),
+          verified: (sameVideoVisualCheck.retrieval?.verified_keys ?? []).slice(0, 40),
           top_scores: sameVideoVisualCheck.top_scores ?? null,
           rejected: sameVideoVisualCheck.rejected ?? null,
           contradictions: sameVideoVisualCheck.contradictions ?? null,
