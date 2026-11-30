@@ -721,3 +721,28 @@ test('missing comparison does not erase a separately verified roster winner when
   assert.equal(strictCoverage.mapping, null);
   assert.equal(strictCoverage.reason, 'incomplete_comparison');
 });
+
+test('a ceiling cut never splits a family', () => {
+  const { keepFamiliesWhole } = loadModule(new URL('../src/same-video-verified-reuse.ts', import.meta.url).pathname, {});
+  // 6 variants of one family plus 20 singletons, all sharing a family score of 0.8:
+  // a plain cut to 24 would drop variants arbitrarily. The family must survive whole.
+  const rows = [
+    ...Array.from({ length: 6 }, (_, i) => ({ family: 'side trunk', id: `st-${i}`, score: 0.8 })),
+    ...Array.from({ length: 20 }, (_, i) => ({ family: `other ${i}`, id: `o-${i}`, score: 0.8 })),
+  ];
+  const kept = keepFamiliesWhole(rows, 24, (row) => row.family, (row) => row.score);
+  assert.equal(kept.length, 24);
+  assert.equal(kept.filter((row) => row.family === 'side trunk').length, 6, 'every variant survives with its family');
+});
+
+test('a family that cannot fit is dropped whole, never partially', () => {
+  const { keepFamiliesWhole } = loadModule(new URL('../src/same-video-verified-reuse.ts', import.meta.url).pathname, {});
+  const rows = [
+    { family: 'big', id: 'b1', score: 0.9 }, { family: 'big', id: 'b2', score: 0.9 },
+    { family: 'big', id: 'b3', score: 0.9 }, { family: 'big', id: 'b4', score: 0.9 },
+    { family: 'small', id: 's1', score: 0.8 }, { family: 'small', id: 's2', score: 0.8 },
+  ];
+  const kept = keepFamiliesWhole(rows, 3, (row) => row.family, (row) => row.score);
+  assert.equal(kept.filter((row) => row.family === 'big').length, 0, 'four variants do not fit in three slots, so none is kept');
+  assert.equal(kept.filter((row) => row.family === 'small').length, 2);
+});

@@ -33,7 +33,7 @@ import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerc
 import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
-import { advancingRosterFamilies, confirmHeadToHead, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, strictVisualOutcome } from './same-video-verified-reuse.js';
+import { advancingRosterFamilies, confirmHeadToHead, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, strictVisualOutcome } from './same-video-verified-reuse.js';
 import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
 import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
@@ -1251,8 +1251,11 @@ async function confirmSameVideoReuseWithImage(
     // is marked partial and can never be Exact. Far beyond it (the 73-row case), a
     // subset says little about the roster and the click still abstains.
     if (shortlisted.length <= ROSTER_VISUAL_CANDIDATE_LIMIT * 2) {
+      // Keep families whole: a plain cut by family score lands between variants and
+      // drops the one the crop shows.
       const rank = (row: SameVideoCanonicalCandidate) => familyScore.get(rosterFamilyKey(row.identity)) ?? 0;
-      shortlisted = [...shortlisted].sort((a, b) => rank(b) - rank(a)).slice(0, ROSTER_VISUAL_CANDIDATE_LIMIT);
+      shortlisted = keepFamiliesWhole(shortlisted, ROSTER_VISUAL_CANDIDATE_LIMIT,
+        (row) => rosterFamilyKey(row.identity), rank);
       retrieval.truncated = true;
     } else {
       return {

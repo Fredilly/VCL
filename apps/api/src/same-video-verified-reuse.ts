@@ -478,6 +478,28 @@ export const ROSTER_VISUAL_CANDIDATE_LIMIT = 24;
  * spend a bounded comparison budget on breadth first, so a cut costs siblings of
  * a family already seen rather than an entire family nobody looked at.
  */
+/** Trim a shortlist to a ceiling without splitting a family. Ranking rows by family
+ * score gives every variant of a family the same score, so a plain cut lands between
+ * variants and silently drops the one the crop shows. Whole families are kept until
+ * the ceiling is reached; families that do not fit are dropped whole. */
+export function keepFamiliesWhole<T>(rows: T[], limit: number, familyOf: (row: T) => string, scoreOf: (row: T) => number): T[] {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = familyOf(row);
+    const list = groups.get(key) ?? [];
+    list.push(row);
+    groups.set(key, list);
+  }
+  const ordered = [...groups.values()].sort((a, b) => Math.max(...b.map(scoreOf)) - Math.max(...a.map(scoreOf)));
+  const kept: T[] = [];
+  for (const group of ordered) {
+    if (group.length > limit) continue;
+    if (kept.length && kept.length + group.length > limit) continue;
+    kept.push(...group);
+  }
+  return kept.length ? kept : [...rows].sort((a, b) => scoreOf(b) - scoreOf(a)).slice(0, limit);
+}
+
 export function rosterFamilyKey(identity: CanonicalProductIdentity): string {
   const family = normalizeIdentityText(identity.family ?? '');
   if (family) return family;
