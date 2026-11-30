@@ -529,6 +529,8 @@ export type VerifierOptions = {
   readAsset?: (key: string) => Promise<{ mimeType: string; data: string } | null>;
   /** Completion reservation per batch (default 3000; providers pre-authorise it). */
   maxTokens?: number;
+  /** Candidates per model call (default: 6 at ≥6000 tokens, 4 below). */
+  batchSize?: number;
   /** Total model attempts per batch, including the first. 1 disables recovery. */
   maxAttempts?: number;
   /** Base backoff for retryable provider responses; doubles per attempt. */
@@ -619,7 +621,11 @@ export async function compareCandidateImages(
   const modelTimeStarted = Date.now();
   let timeBudgetSpent = false;
   // Six thumbnails + one source stay under the inline payload limit, even at MAX_BYTES.
-  const batches = Array.from({ length: Math.ceil(products.length / 6) }, (_, i) => products.slice(i * 6, i * 6 + 6));
+  // Batch size follows the completion reservation: six comparisons at 12000 tokens is
+  // fine, six at 3000 truncates the reply. Four keeps a batch inside the ceiling while
+  // leaving the family and variant rounds independent.
+  const batchSize = Math.max(1, Math.min(6, Math.trunc(options.batchSize ?? 6)));
+  const batches = Array.from({ length: Math.ceil(products.length / batchSize) }, (_, i) => products.slice(i * batchSize, i * batchSize + batchSize));
   // Pre-allocate budget in deterministic batch order before any concurrent work.
   // Earlier batches always receive verification slots first; if a batch fails and
   // returns unused budget it goes back to the shared pool for later batches, but
@@ -723,6 +729,13 @@ export async function compareCandidateImages(
       return;
     }
     try {
+      // Invocation-wide billing protection: a refusal recorded anywhere in this click
+      // means every later batch, in any round, would ask for the same refusal.
+      if (budget.ledger?.providerDown) {
+        failures += batch.length;
+        failure('model_provider_unavailable', batch.length);
+        return;
+      }
       batchBudget.remaining--; // model call
       const imageFetchStarted = Date.now();
       const loaded = await Promise.all(batch.map(async (product) => ({
@@ -893,6 +906,7 @@ export async function compareCandidateImages(
               // batch would pay the same discovery. Measured: one 402 produced 53 more.
               if (result.status === 402) {
                 providerUnavailableReason = 'billing_unavailable';
+                if (budget.ledger) budget.ledger.providerDown = 'billing_unavailable';
                 billingDetail = describeBillingRefusal(result.text, activeModel, model, 12000);
                 failure('billing_refused');
               }
