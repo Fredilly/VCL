@@ -2156,6 +2156,31 @@ export default { async fetch(request: Request, env: Env, ctx?: { waitUntil(promi
     if (!image) return jsonResponse({ error: 'Reference unavailable' }, 404);
     return new Response(Uint8Array.from(atob(image.data), c => c.charCodeAt(0)), { headers: { ...corsHeaders, 'content-type': image.mimeType, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' } });
   }
+  if (request.method === 'GET' && path === '/admin/decisions-roster') {
+    // Read-only: the roster a click actually held, so a decision's canonical ids can
+    // be resolved to the SKUs they name. Same scoped credential as the decisions read.
+    const presented = request.headers.get('x-scoop-diag-token') ?? '';
+    const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+    if (!expected || !timingSafeEqualStr(presented, expected)) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const url = new URL(request.url);
+    const ref = (url.searchParams.get('ref') ?? '').slice(0, 180);
+    const platform = (url.searchParams.get('platform') ?? 'youtube').slice(0, 40);
+    if (!ref) return jsonResponse({ error: 'ref required' }, 400);
+    const lookup = await verifiedLedgerRequest<{ mappings?: Array<Record<string, unknown>> }>(env, '/lookup', { platform, content_ref: ref });
+    const mappings = (lookup?.mappings ?? []).slice(0, 60);
+    const rows = [];
+    for (const mapping of mappings) {
+      const canonicalKey = String(mapping.canonical_key ?? '');
+      const identity = canonicalKey
+        ? await verifiedLedgerRequest<{ identity?: Record<string, unknown> | null }>(env, '/canonical/get', { canonical_key: canonicalKey }).catch(() => null)
+        : null;
+      rows.push({ id: mapping.product_id ?? null, canonical_key: canonicalKey,
+        model: identity?.identity?.model ?? mapping.model ?? null,
+        title: identity?.identity?.title ?? mapping.title ?? null,
+        destination: mapping.destination ?? null });
+    }
+    return jsonResponse({ count: rows.length, rows });
+  }
   if (request.method === 'GET' && path === '/admin/decisions-read') {
       // Read-only, scoped: a dedicated token that can list decision records and
       // nothing else. Deliberately separate from the admin master token.
