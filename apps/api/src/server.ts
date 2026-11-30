@@ -1656,6 +1656,7 @@ async function confirmSameVideoReuseWithImage(
         return acc;
       }, {} as Record<string, number>),
       ...(familyStage ? { family_stage: familyStage } : {}) },
+    ...(images.billing ? { billing: images.billing } : {}),
     comparisons: Object.fromEntries(comparisons),
     // Every compared row, with its canonical key: without the key a captured click
     // cannot be replayed offline, because scores cannot be attributed to a SKU.
