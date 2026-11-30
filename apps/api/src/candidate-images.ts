@@ -82,6 +82,8 @@ export type ImageVerification = {
   failure_reasons?: Record<string, number>;
   /** Set when a hard provider failure stopped the remaining batches. */
   provider_unavailable?: string;
+  /** What the provider said when it refused to bill. */
+  billing?: BillingRefusal;
   usage: GeminiVerificationUsage;
   timing: {
     image_fetch_ms: number;
