@@ -103,6 +103,8 @@ export interface Env {
   PROBABLE_SIMILARITY?: string;
   /** Completion reservation per verification batch (default 3000). */
   VERIFIER_MAX_TOKENS?: string;
+  /** Candidates per verification call (default 6). */
+  VERIFIER_BATCH_SIZE?: string;
   PROBABLE_CONFIDENCE?: string;
   ALPHA_CREATOR_CONTENT_MAP?: string;
   VERIFIED_PRODUCT_MAPPINGS_JSON?: string;
@@ -1082,7 +1084,8 @@ async function confirmSameVideoReuseWithImage(
   // avoids an HTTPS round-trip to ourselves, which is where roster rows were dying.
   const readAsset = (assetKey: string) => learningImage(env, assetKey, true);
   const verifierConfig = { ...verifierOptions(env, useOpenRouter), pixelOnlySource: true, readAsset,
-    maxTokens: Number(env.VERIFIER_MAX_TOKENS ?? '') || 3000 };
+    maxTokens: Number(env.VERIFIER_MAX_TOKENS ?? '') || 3000,
+    batchSize: Number(env.VERIFIER_BATCH_SIZE ?? '') || 6 };
 
   // Family round, before any page is fetched. One representative per family is
   // compared using the image the roster already carries; only the families still
