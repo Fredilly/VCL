@@ -487,6 +487,29 @@ function usageNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
+export type BillingRefusal = {
+  status: number; model: string; provider: string | null; message: string | null;
+  limit_source: string | null; max_tokens: number | null;
+};
+
+/** What the provider actually said when it refused to bill. Never contains keys. */
+export function describeBillingRefusal(body: string, model: string, requestedModel: string, requestedMaxTokens: number | null = null): BillingRefusal {
+  let provider: string | null = null; let message: string | null = null;
+  let limitSource: string | null = null; let maxTokens: number | null = null;
+  try {
+    const parsed = JSON.parse(body) as Record<string, unknown>;
+    const error = (parsed.error ?? {}) as Record<string, unknown>;
+    message = typeof error.message === 'string' ? error.message.slice(0, 200) : null;
+    const metadata = (error.metadata ?? {}) as Record<string, unknown>;
+    limitSource = typeof metadata.limit_source === 'string' ? metadata.limit_source.slice(0, 60)
+      : typeof metadata.limitSource === 'string' ? String(metadata.limitSource).slice(0, 60) : null;
+    provider = typeof parsed.provider === 'string' ? parsed.provider.slice(0, 40) : null;
+    const requested = Number(metadata.max_tokens ?? metadata.maxTokens);
+    maxTokens = Number.isFinite(requested) ? requested : requestedMaxTokens;
+  } catch { /* a non-JSON refusal still counts as a refusal */ }
+  return { status: 402, model: (provider ? `${provider}:${model}` : model).slice(0, 120), provider, message, limit_source: limitSource, max_tokens: maxTokens ?? null };
+}
+
 export type VerifierOptions = {
   provider?: 'gemini' | 'openrouter';
   gateway?: AiGatewayRoute;
@@ -531,6 +554,7 @@ export async function compareCandidateImages(
   options: VerifierOptions = {},
 ): Promise<ImageVerification> {
   const comparisons = new Map<string, ImageComparison>();
+  let billingDetail: BillingRefusal | null = null;
   if (options.readAsset) budget.readAsset = options.readAsset;
   let failures = 0;
   const failure_reasons: Record<string, number> = {};
@@ -768,8 +792,10 @@ export async function compareCandidateImages(
             // A provider that states when the quota resets knows better than a
             // fixed backoff. Honour it, clamped so one interaction stays bounded.
             const retryAfter = Number(response.headers.get('retry-after'));
-            await response.body?.cancel();
-            return { ok: false, status: response.status, text: '', structured,
+            // Keep the refusal body: it is the only place a provider states why it
+            // refused and which budget it enforced. Bounded, and never logged whole.
+            const text = (await response.text().catch(() => '')).slice(0, 600);
+            return { ok: false, status: response.status, text, structured,
               retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(15000, retryAfter * 1000) : null };
           }
           const payload = await response.json() as any;
@@ -854,6 +880,13 @@ export async function compareCandidateImages(
               // Auth failures never heal by retrying, and later batches must not
               // spend their own calls discovering the same thing.
               if ([401, 403].includes(result.status) || (result.status === 404 && !isDefaultOpenRouter)) providerUnavailableReason = reason;
+              // A billing refusal is terminal for the whole interaction: every further
+              // batch would pay the same discovery. Measured: one 402 produced 53 more.
+              if (result.status === 402) {
+                providerUnavailableReason = 'billing_unavailable';
+                billingDetail = describeBillingRefusal(result.text, activeModel, model, 12000);
+                failure('billing_refused');
+              }
               break;
             }
             // A hard rate limit that survives recovery means the provider is
@@ -908,5 +941,6 @@ export async function compareCandidateImages(
   }
   timing.total_ms = Date.now() - timingStarted;
   return { comparisons, failures, compared: comparisons.size, failure_reasons, usage, timing,
-    ...(providerUnavailableReason ? { provider_unavailable: providerUnavailableReason } : {}) };
+    ...(providerUnavailableReason ? { provider_unavailable: providerUnavailableReason } : {}),
+    ...(billingDetail ? { billing: billingDetail } : {}) };
 }

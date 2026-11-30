@@ -999,6 +999,7 @@ type SameVideoVisualCheck = {
   compared: number;
   failures: number;
   failure_reasons: Record<string, number>;
+  billing?: { status: number; model: string; provider: string | null; message: string | null; limit_source: string | null; max_tokens: number | null };
   usage?: {
     provider: string;
     model: string;
@@ -1690,6 +1691,7 @@ type CrossVideoVisualCheck = {
   compared: number;
   failures: number;
   failure_reasons: Record<string, number>;
+  billing?: { status: number; model: string; provider: string | null; message: string | null; limit_source: string | null; max_tokens: number | null };
   usage?: {
     provider: string;
     model: string;
@@ -3215,6 +3217,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             compared: sameVideoVisualCheck.compared + crossVideoVisualCheck.compared,
             image_failures: sameVideoVisualCheck.failures + crossVideoVisualCheck.failures,
             image_failure_reasons: { ...sameVideoVisualCheck.failure_reasons, ...crossVideoVisualCheck.failure_reasons },
+            ...(sameVideoVisualCheck.billing ? { billing: sameVideoVisualCheck.billing } : {}),
             rejected: sameVideoVisualCheck.rejected ?? 0,
             contradictions: sameVideoVisualCheck.contradictions ?? {},
             top_scores: sameVideoVisualCheck.top_scores ?? [],
