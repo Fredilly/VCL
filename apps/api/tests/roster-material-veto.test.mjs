@@ -22,3 +22,23 @@ test('low-confidence material discrepancy does not become a hard veto',()=>{
  const result=confirmSameVideoVisual(decision,cmp({material:o('leather')},{material:candidate}));
  assert.equal(result.reason,'visual_confirmed');
 });
+test('a qualified or composite material reading is the same material, not a contradiction',()=>{
+ // The same bag is "monogram canvas" to the crop and "canvas and leather" to the
+ // listing image (every LV canvas bag has leather trim). That difference used to
+ // veto every candidate on the roster and empty the panel.
+ for (const [source,candidate] of [['monogram canvas','canvas and leather'],['canvas','coated canvas'],['monogram canvas','canvas'],['calfskin','leather'],['canvas and leather','canvas']]) {
+  const result=confirmSameVideoVisual(decision,cmp({material:o(source)},{material:o(candidate)}));
+  assert.equal(result.reason,'visual_confirmed',`${source} vs ${candidate}`);
+ }
+});
+test('genuinely different materials still veto',()=>{
+ for (const [source,candidate] of [['leather','canvas'],['nylon','canvas'],['silk','leather'],['crocodile','canvas']]) {
+  const result=confirmSameVideoVisual(decision,cmp({material:o(source)},{material:o(candidate)}));
+  assert.equal(result.mapping,null,`${source} vs ${candidate}`);
+  assert.equal(result.reason,'visual_rejected',`${source} vs ${candidate}`);
+ }
+});
+test('faux leather is not leather',()=>{
+ const result=confirmSameVideoVisual(decision,cmp({material:o('faux leather')},{material:o('leather')}));
+ assert.equal(result.reason,'visual_rejected');
+});

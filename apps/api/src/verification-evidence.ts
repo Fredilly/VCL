@@ -106,6 +106,41 @@ const COLOR_FAMILIES: string[][] = [
   ['red', 'burgundy', 'maroon', 'wine'],
 ];
 
+// Material is reported as a phrase, not a controlled value. The same surface is
+// "monogram canvas" to one reading, "coated canvas" to another and "canvas and
+// leather" to a third. Comparing those as whole strings vetoed every candidate on
+// a real roster (all LV bags carry leather trim), including the correct SKU.
+// Read the material as the set of substances it names; only disjoint sets are a
+// contradiction. Leather vs canvas is still a veto.
+const MATERIAL_QUALIFIERS = new Set([
+  'monogram', 'coated', 'embossed', 'textured', 'grained', 'smooth', 'matte', 'shiny',
+  'quilted', 'printed', 'jacquard', 'trim', 'trimmed', 'detailing', 'detail', 'accent',
+  'accents', 'hardware', 'finish', 'finished', 'and', 'with', 'plus', 'tone', 'toned',
+  'colored', 'coloured', 'multi', 'multicolor', 'pattern', 'patterned', 'logo', 'exotic',
+  'genuine', 'real', 'natural',
+]);
+const MATERIAL_ALIASES: Record<string, string> = {
+  calfskin: 'leather', calf: 'leather', lambskin: 'leather', lamb: 'leather', goatskin: 'leather',
+  kidskin: 'leather', cowhide: 'leather', suede: 'leather', nubuck: 'leather', patent: 'leather',
+  vachetta: 'leather', hide: 'leather', toile: 'canvas',
+};
+const MATERIAL_COLORS = new Set([
+  'black', 'white', 'grey', 'gray', 'red', 'blue', 'green', 'yellow', 'orange', 'purple',
+  'pink', 'brown', 'beige', 'cream', 'gold', 'silver', 'tan', 'camel', 'charcoal', 'ivory',
+  'navy', 'burgundy', 'maroon', 'khaki', 'taupe', 'chocolate', 'cognac', 'caramel', 'graphite',
+]);
+function materialTerms(value: string): Set<string> {
+  const text = normalize(value);
+  // Faux/vegan "leather" is a synthetic, not a leather; keep that distinction.
+  if (/\b(faux|vegan|synthetic|pu|pvc|vinyl)\b/.test(text) && /\bleather\b/.test(text)) return new Set(['synthetic']);
+  const terms = new Set<string>();
+  for (const word of text.split(' ')) {
+    if (!word || MATERIAL_QUALIFIERS.has(word) || MATERIAL_COLORS.has(word)) continue;
+    terms.add(MATERIAL_ALIASES[word] ?? word);
+  }
+  return terms;
+}
+
 export function compatible(attribute: Attribute, a: string, b: string): boolean {
   if (a === b) return true;
   // A more specific subtype is compatible with a genuine parent, never its sibling.
@@ -113,6 +148,13 @@ export function compatible(attribute: Attribute, a: string, b: string): boolean 
   if (attribute === 'subtype') return Boolean(parents[a]?.includes(b) || parents[b]?.includes(a));
   // A shorter whole brand name may be a visible fragment of a longer label. No brand lists.
   if (attribute === 'brand') return phrase(a, b) || phrase(b, a);
+  if (attribute === 'material') {
+    const termsA = materialTerms(a);
+    const termsB = materialTerms(b);
+    // A reading that names no substance (only a pattern or finish) is uncertainty.
+    if (!termsA.size || !termsB.size) return true;
+    return [...termsA].some((term) => termsB.has(term));
+  }
   if (attribute === 'color') {
     // A pattern reading (monogram, multicolor, logo print) and a base colour reading
     // are different kinds of reference: the same canvas is "monogram" to one reading
