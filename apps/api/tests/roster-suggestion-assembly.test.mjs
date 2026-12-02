@@ -41,7 +41,9 @@ const candidateEvidence = {
 };
 const description = { category: 'accessories', subcategory: 'bag', brand_candidate: 'Louis Vuitton', model_candidate: null, color: 'brown', material: 'canvas', visible_text: [], logos_markings: [], distinctive_features: [], shape_silhouette: [], style_attributes: [], hardware_details: [], search_terms: [], confidence: .9, identity_confidence: 0 };
 
-test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not commerce alone', async () => {
+// 34 rows, one family holding 14 variants. `score` decides every comparison; the
+// family round narrows only when a representative reaches the strict bar.
+async function resolveAssembly(score) {
   const { env } = environment();
   env.BENCHMARK_MODE = 'true';
   env.GEMINI_API_KEY = 'test-only';
@@ -49,17 +51,13 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
   env.SIMILAR_FALLBACK = '1';
   env.PROBABLE_SIMILARITY = '0.65';
   env.PROBABLE_CONFIDENCE = '0.8';
-  // Production shape: 34 rows, one family holding 14 variants. The family round
-  // narrows to that family, so the shortlist is 14 rows, none carries
-  // matching_details, and the best scores 0.94.
   const offers = [];
   for (let i = 0; i < 14; i++) offers.push(offer('Orbit', `V${i}`, 'brown', `orbit-${i}`));
   for (let i = 0; i < 20; i++) offers.push(offer(`Family${i % 10}`, `SKU-${i}`, 'brown', `sku-${i}`));
   const rows = await learning.preparePartnerRoster(env, 'https://api.scoop.shop', input(offers), deps);
   await learning.ingestPartnerRoster(env, rows);
 
-  let server;
-  server = loadModule(new URL('../src/server.ts', import.meta.url).pathname, {
+  const server = loadModule(new URL('../src/server.ts', import.meta.url).pathname, {
     console: { error() {}, warn() {} },
     fetch: async (url, options) => {
       const host = new URL(String(url)).hostname;
@@ -73,8 +71,7 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
         return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
           source: sourceEvidence,
           candidates: products.map((row) => ({ index: row.index, attributes: candidateEvidence, confidence: .95,
-            similarity: /Orbit/.test(String([row.title, row.metadata?.model].filter(Boolean).join(' '))) ? .94 : .3,
-            matching_details: [] })),
+            similarity: score, matching_details: [] })),
         }) }] } }] });
       }
       return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
@@ -88,6 +85,11 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
   }), env);
   const result = await response.json();
   assert.equal(response.status, 200, JSON.stringify(result).slice(0, 500));
+  return result;
+}
+
+test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not commerce alone', async () => {
+  const result = await resolveAssembly(.94);
   assert.equal(result.verified_mapping?.same_video_reason, 'incomplete_comparison',
     'no strict winner because the comparisons carry no matching_details');
   const rosterRows = (result.products ?? []).filter((product) => product.result_class === 'SIMILAR'
@@ -100,4 +102,13 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
   assert.ok(gate.admitted > 0);
   assert.ok(gate.material_readings_differ > 0, 'the two readings differed in wording');
   assert.equal(gate.vetoed.material ?? 0, 0, 'a qualified material reading is not a veto');
+});
+
+test('when no family reaches the strict bar, detail-less likeness is not surfaced as a roster suggestion', async () => {
+  const result = await resolveAssembly(.7);
+  const rosterRows = (result.products ?? []).filter((product) => String(product.id ?? '').startsWith('roster-candidate:')
+    || product.provenance === 'creator_verified');
+  assert.equal(rosterRows.length, 0,
+    `out-of-roster shape must not produce a roster guess; panel was ${JSON.stringify(rosterRows.map((p) => p.id))}`);
+  assert.ok(!(result.products ?? []).some((product) => product.result_class === 'EXACT'));
 });
