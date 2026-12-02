@@ -1031,6 +1031,19 @@ type SameVideoVisualCheck = {
   };
 };
 
+/** Raw product-attribute readings for variance analysis: value, confidence and
+ * basis only. No titles, destinations or images. */
+export function candidateReadings(comparisons: Record<string, ImageComparison> | undefined) {
+  const observation = (value: ImageComparison['source']['material']) => value
+    ? [String(value.value ?? '').slice(0, 40), Math.round(value.confidence * 100) / 100, value.basis] : null;
+  return Object.entries(comparisons ?? {}).slice(0, 40).map(([key, comparison]) => ({
+    k: key.slice(0, 120), s: comparison.similarity, c: comparison.confidence,
+    source: { material: observation(comparison.source?.material), color: observation(comparison.source?.color) },
+    candidate: { material: observation(comparison.candidate?.material), color: observation(comparison.candidate?.color) },
+    veto: criticalContradictionKey(comparison),
+  }));
+}
+
 /**
  * A budget refusal is a reason to abstain from an identity claim, not a reason to
  * throw away comparisons that already succeeded. Dropping them here removed the
@@ -3607,6 +3620,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           unresolved: (sameVideoVisualCheck.retrieval?.unresolved_keys ?? []).slice(0, 40),
           verified: (sameVideoVisualCheck.retrieval?.verified_keys ?? []).slice(0, 40),
           top_scores: sameVideoVisualCheck.top_scores ?? null,
+          candidate_readings: candidateReadings(sameVideoVisualCheck.comparisons),
           suggestion_gate: sameVideoVisualCheck.retrieval?.suggestion_gate ?? null,
           rejected: sameVideoVisualCheck.rejected ?? null,
           contradictions: sameVideoVisualCheck.contradictions ?? null,
