@@ -33,7 +33,7 @@ import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerc
 import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
-import { advancingRosterFamilies, confirmHeadToHead, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, strictVisualOutcome } from './same-video-verified-reuse.js';
+import { advancingRosterFamilies, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, strictVisualOutcome } from './same-video-verified-reuse.js';
 import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
 import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
@@ -989,6 +989,8 @@ type SameVideoVisualCheck = {
     family_stage?: { families: number; compared: number; advancing: string[]; best_similarity?: number | null; best_confidence?: number | null };
     /** Why rows in play did not reach the verifier. Counts only. */
     coverage?: { shortlisted: number; comparable_rows: number; compared: number; skipped: Record<string, number>; preview?: { t: string; s: number | null }[] };
+    /** What the SIMILAR suggestion gate admitted and which attribute vetoed the rest. Counts only. */
+    suggestion_gate?: { compared: number; admitted: number; material_readings_differ: number; vetoed: Record<string, number> };
     image_hosts?: Record<string, number>;
   };
   comparisons?: Record<string, ImageComparison>;
@@ -3411,9 +3413,10 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // roster products strongly alike. Show those, as SIMILAR, ahead of open-web
       // results: the partner's own listing of the likely product is more useful
       // than a web search, and it claims likeness, not identity.
+      const rosterComparisons = new Map(Object.entries(sameVideoVisualCheck.comparisons ?? {}));
       const rosterSuggestions: ProductCandidate[] = probableRosterCandidates({
         candidates: canonicalRows,
-        comparisons: new Map(Object.entries(sameVideoVisualCheck.comparisons ?? {})),
+        comparisons: rosterComparisons,
         description,
         allowDetailLess: env.SIMILAR_FALLBACK === '1',
         similarityFloor: Number(env.PROBABLE_SIMILARITY ?? '') || undefined,
@@ -3433,6 +3436,26 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           verification_reasons: ['strong visual match to a product in this video; not confirmed as the exact item'],
         };
       });
+      // Counts only, never model text: what the suggestion gate saw, so an empty
+      // roster panel can be explained from the decision record instead of another
+      // paid run. `material_readings_differ` counts comparisons where the two
+      // independent readings disagreed only in wording before compatibility.
+      const suggestionVetoes: Record<string, number> = {};
+      for (const comparison of rosterComparisons.values()) {
+        const attribute = criticalContradictionKey(comparison);
+        if (attribute) suggestionVetoes[attribute] = (suggestionVetoes[attribute] ?? 0) + 1;
+      }
+      const materialReadingsDiffer = [...rosterComparisons.values()].filter((comparison) => {
+        const source = comparison.source?.material;
+        const candidate = comparison.candidate?.material;
+        if (!source?.value || !candidate?.value || source.confidence < .8 || candidate.confidence < .8) return false;
+        return source.value.trim().toLowerCase() !== candidate.value.trim().toLowerCase();
+      }).length;
+      sameVideoVisualCheck.retrieval = {
+        ...(sameVideoVisualCheck.retrieval ?? { roster_count: canonicalRows.length, retrieved_keys: [], verified_keys: [], unresolved_keys: [] }),
+        suggestion_gate: { compared: rosterComparisons.size, admitted: rosterSuggestions.length,
+          material_readings_differ: materialReadingsDiffer, vetoed: suggestionVetoes },
+      };
       // An unverified marketplace row has to describe the identified product. A
       // price on an unrelated bag is worse than no row: it reads as an offer for
       // the thing the user clicked.
@@ -3531,6 +3554,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           unresolved: (sameVideoVisualCheck.retrieval?.unresolved_keys ?? []).slice(0, 40),
           verified: (sameVideoVisualCheck.retrieval?.verified_keys ?? []).slice(0, 40),
           top_scores: sameVideoVisualCheck.top_scores ?? null,
+          suggestion_gate: sameVideoVisualCheck.retrieval?.suggestion_gate ?? null,
           rejected: sameVideoVisualCheck.rejected ?? null,
           contradictions: sameVideoVisualCheck.contradictions ?? null,
           returned: resolved.products.slice(0, 12).map((product) => ({
