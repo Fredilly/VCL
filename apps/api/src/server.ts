@@ -3584,12 +3584,14 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // the object is not in this roster; surfacing the least-bad likeness then is
       // a wrong-family guess, not an honest alternative. Keep the fallback only
       // when a family advanced.
-      const familyIdentified = (sameVideoVisualCheck.retrieval?.family_stage?.advancing?.length ?? 0) > 0;
+      const familyStage = sameVideoVisualCheck.retrieval?.family_stage;
+      const familyIdentified = (familyStage?.advancing?.length ?? 0) > 0;
       const rosterSuggestions: ProductCandidate[] = probableRosterCandidates({
         candidates: canonicalRows,
         comparisons: rosterComparisons,
         description,
         allowDetailLess: env.SIMILAR_FALLBACK === '1' && familyIdentified,
+        ...(familyStage ? { familyIdentified } : {}),
         similarityFloor: Number(env.PROBABLE_SIMILARITY ?? '') || undefined,
         confidenceFloor: Number(env.PROBABLE_CONFIDENCE ?? '') || undefined,
       }).map(({ candidate, similarity, confidence }) => {

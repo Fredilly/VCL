@@ -43,7 +43,7 @@ const description = { category: 'accessories', subcategory: 'bag', brand_candida
 
 // 34 rows, one family holding 14 variants. `score` decides every comparison; the
 // family round narrows only when a representative reaches the strict bar.
-async function resolveAssembly(score) {
+async function resolveAssembly(score, details = []) {
   const { env } = environment();
   env.BENCHMARK_MODE = 'true';
   env.GEMINI_API_KEY = 'test-only';
@@ -71,7 +71,7 @@ async function resolveAssembly(score) {
         return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
           source: sourceEvidence,
           candidates: products.map((row) => ({ index: row.index, attributes: candidateEvidence, confidence: .95,
-            similarity: score, matching_details: [] })),
+            similarity: score, matching_details: details })),
         }) }] } }] });
       }
       return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
@@ -104,8 +104,8 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
   assert.equal(gate.vetoed.material ?? 0, 0, 'a qualified material reading is not a veto');
 });
 
-test('when no family reaches the strict bar, detail-less likeness is not surfaced as a roster suggestion', async () => {
-  const result = await resolveAssembly(.7);
+test('when no family reaches the strict bar, no roster likeness is surfaced even with matching details', async () => {
+  const result = await resolveAssembly(.7, ['trunk corners and monogram canvas']);
   const rosterRows = (result.products ?? []).filter((product) => String(product.id ?? '').startsWith('roster-candidate:')
     || product.provenance === 'creator_verified');
   assert.equal(rosterRows.length, 0,
