@@ -623,6 +623,46 @@ export function advancingRosterFamilies(input: {
   return [...new Set([...advancing, ...unexamined])];
 }
 
+/** How many families can advance to the variant round. A fixed rank is stable
+ * under score noise: a margin makes the shortlist grow and shrink as one
+ * representative's score drifts a few hundredths, which changes cost and recall
+ * between identical clicks. Rank order only changes when two families actually
+ * swap, and unexamined families still always advance. */
+export const ROSTER_FAMILY_ADVANCE_LIMIT = 3;
+
+/**
+ * Families within the evidence margin, capped at a fixed count. The margin alone
+ * grew and shrank the shortlist by whole families as representative scores
+ * drifted a few hundredths; a bare top-K adds families the evidence never
+ * supported when one family dominates. Keep the families that are actually close
+ * and bound how many can advance.
+ */
+export function advancingRosterFamiliesCapped(input: {
+  candidates: SameVideoCanonicalCandidate[];
+  comparisons: Map<string, ImageComparison>;
+  margin?: number;
+  limit?: number;
+}): string[] {
+  const scores = new Map<string, number>();
+  const unexamined = new Set<string>();
+  for (const { identity } of input.candidates) {
+    const family = rosterFamilyKey(identity);
+    const comparison = input.comparisons.get(identity.canonical_key);
+    if (!comparison || !Number.isFinite(comparison.similarity)) { unexamined.add(family); continue; }
+    scores.set(family, Math.max(scores.get(family) ?? 0, comparison.similarity));
+  }
+  if (!scores.size) return [];
+  const best = Math.max(...scores.values());
+  const margin = input.margin ?? ROSTER_FAMILY_ADVANCE_MARGIN;
+  const limit = Math.max(1, input.limit ?? ROSTER_FAMILY_ADVANCE_LIMIT);
+  const close = [...scores]
+    .filter(([, score]) => score >= best - margin)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([family]) => family);
+  return [...new Set([...close, ...unexamined])];
+}
+
 /** Missing comparison is uncertainty, not a negative. Only consistent, strong
  * source-pixel attributes from the independent verifier can rule out an unseen
  * roster entry. Description/model guesses and retrieval scores cannot do it. */

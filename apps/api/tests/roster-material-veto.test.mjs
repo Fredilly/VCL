@@ -42,3 +42,16 @@ test('faux leather is not leather',()=>{
  const result=confirmSameVideoVisual(decision,cmp({material:o('faux leather')},{material:o('leather')}));
  assert.equal(result.reason,'visual_rejected');
 });
+
+test('trim and hardware are not the body material',()=>{
+ // A canvas bag with leather trim is canvas. If the model disobeys the prompt and
+ // reports the trim anyway, the reading must not veto a canvas candidate.
+ for (const [source,candidate] of [['canvas with leather trim','canvas'],['leather trim','canvas'],['leather handles and canvas','canvas'],['canvas with gold hardware','canvas']]) {
+  const result=confirmSameVideoVisual(decision,cmp({material:o(source)},{material:o(candidate)}));
+  assert.equal(result.reason,'visual_confirmed',`${source} vs ${candidate}`);
+ }
+});
+test('a leather body still contradicts canvas after trim stripping',()=>{
+ const result=confirmSameVideoVisual(decision,cmp({material:o('leather')},{material:o('canvas')}));
+ assert.equal(result.reason,'visual_rejected');
+});

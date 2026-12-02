@@ -33,7 +33,7 @@ import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerc
 import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
-import { advancingRosterFamilies, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
+import { advancingRosterFamiliesCapped, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
 import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
 import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
@@ -991,6 +991,8 @@ type SameVideoVisualCheck = {
     coverage?: { shortlisted: number; comparable_rows: number; compared: number; skipped: Record<string, number>; preview?: { t: string; s: number | null }[] };
     /** What the SIMILAR suggestion gate admitted and which attribute vetoed the rest. Counts only. */
     suggestion_gate?: { compared: number; admitted: number; material_readings_differ: number; vetoed: Record<string, number> };
+    /** Hash of the image input (primary URL + fallback order) per canonical key. */
+    candidate_images?: Record<string, string>;
     image_hosts?: Record<string, number>;
   };
   comparisons?: Record<string, ImageComparison>;
@@ -1031,13 +1033,29 @@ type SameVideoVisualCheck = {
   };
 };
 
+/** Stable, non-cryptographic hash of the image URLs a comparison was set up
+ * with. Detects a different primary image or fallback order between runs without
+ * storing the URLs themselves. */
+export function imageUrlHash(value: string): string {
+  let hash = 2166136261 >>> 0;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
 /** Raw product-attribute readings for variance analysis: value, confidence and
- * basis only. No titles, destinations or images. */
-export function candidateReadings(comparisons: Record<string, ImageComparison> | undefined) {
+ * basis only, plus the hash of the image input. No titles, destinations or URLs. */
+export function candidateReadings(
+  comparisons: Record<string, ImageComparison> | undefined,
+  imageHashes?: Record<string, string> | null,
+) {
   const observation = (value: ImageComparison['source']['material']) => value
     ? [String(value.value ?? '').slice(0, 40), Math.round(value.confidence * 100) / 100, value.basis] : null;
   return Object.entries(comparisons ?? {}).slice(0, 40).map(([key, comparison]) => ({
     k: key.slice(0, 120), s: comparison.similarity, c: comparison.confidence,
+    img: imageHashes?.[key] ?? null,
     source: { material: observation(comparison.source?.material), color: observation(comparison.source?.color) },
     candidate: { material: observation(comparison.candidate?.material), color: observation(comparison.candidate?.color) },
     veto: criticalContradictionKey(comparison),
@@ -1051,6 +1069,15 @@ export function candidateReadings(comparisons: Record<string, ImageComparison> |
  * completed comparison (and the counts that explain what is missing) and abstain
  * with no mapping, so incomplete coverage can never become an EXACT.
  */
+/** The image input a roster row's comparison was set up with: primary URL plus
+ * fallback order, hashed. */
+export function comparisonImageHashes(rows: Array<{ identity: { canonical_key: string }; product: ProductCandidate }>) {
+  return Object.fromEntries(rows.map((row) => [
+    row.identity.canonical_key,
+    imageUrlHash((row.product.image_references ?? [row.product.image_reference ?? '']).join('|')),
+  ]));
+}
+
 export function rosterBudgetAbstention(input: {
   retrieval: NonNullable<SameVideoVisualCheck['retrieval']>;
   shortlisted: SameVideoCanonicalCandidate[];
@@ -1062,12 +1089,14 @@ export function rosterBudgetAbstention(input: {
   skipped: Record<string, number>;
   usage?: SameVideoVisualCheck['usage'];
   timing?: SameVideoVisualCheck['timing'];
+  candidate_images?: Record<string, string>;
 }): SameVideoVisualCheck {
   return {
     decision: { mapping: null, canonical_key: null, confidence: 0, reason: 'roster_exceeds_visual_budget' },
     retrieval: {
       ...input.retrieval,
       truncated: true,
+      ...(input.candidate_images ? { candidate_images: input.candidate_images } : {}),
       verified_keys: [...input.comparisons.keys()],
       unresolved_keys: unresolvedRosterCandidateKeys({ candidates: input.shortlisted, comparisons: input.comparisons }),
       coverage: {
@@ -1237,7 +1266,7 @@ async function confirmSameVideoReuseWithImage(
       Number.isFinite(comparison.similarity) && Number.isFinite(comparison.confidence)
       && comparison.similarity >= strictSimilarity && comparison.confidence >= .9);
     if (strictFamily) {
-      const advancing = advancingRosterFamilies({ candidates: representatives.map(({ candidate }) => candidate), comparisons: familyComparisons });
+      const advancing = advancingRosterFamiliesCapped({ candidates: representatives.map(({ candidate }) => candidate), comparisons: familyComparisons });
       // Best evidence per family, used to rank the variants that survive the cap.
       const familyBest = familyScore;
       for (const { family, candidate } of representatives) {
@@ -1347,7 +1376,7 @@ async function confirmSameVideoReuseWithImage(
         retrieval: { ...retrieval, truncated: true,
           coverage: { shortlisted: shortlisted.length, comparable_rows: shortlisted.length, compared: 0, skipped: {},
             preview: shortlisted.slice(0, 12).map((row) => ({ t: String(row.identity.model ?? '').slice(0, 64), s: null })) },
-          ...(familyStage ? { family_stage: familyStage } : {}) },
+      ...(familyStage ? { family_stage: familyStage } : {}) },
       };
     }
   }
@@ -1649,6 +1678,7 @@ async function confirmSameVideoReuseWithImage(
       skipped: { ...skipReasons },
       usage: images.usage,
       timing: images.timing,
+      candidate_images: comparisonImageHashes(rows),
     });
   }
 
@@ -3254,6 +3284,31 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           verification_usage: sameVideoVisualCheck.usage ?? crossVideoVisualCheck.usage,
           commerce_calls: refreshed.commerce_calls,
           verified_canonical_key: verifiedMapping.canonical_key ?? null,
+          // A confirmed mapping is still a decision: keep the same telemetry the
+          // no-mapping path records, so a hit can be compared with a miss.
+          decision: sameVideoVisualCheck ? {
+            reason: sameVideoVisualCheck.decision?.reason ?? null,
+            canonical_key: sameVideoVisualCheck.decision?.canonical_key ?? verifiedMapping.canonical_key ?? null,
+            compared: sameVideoVisualCheck.compared,
+            family: sameVideoVisualCheck.retrieval?.family_stage ?? null,
+            shortlist: sameVideoVisualCheck.retrieval?.coverage?.preview ?? null,
+            coverage: sameVideoVisualCheck.retrieval?.coverage
+              ? { shortlisted: sameVideoVisualCheck.retrieval.coverage.shortlisted,
+                compared: sameVideoVisualCheck.retrieval.coverage.compared,
+                skipped: sameVideoVisualCheck.retrieval.coverage.skipped,
+                preview: (sameVideoVisualCheck.retrieval.coverage.preview ?? []).slice(0, 40) }
+              : null,
+            unresolved: (sameVideoVisualCheck.retrieval?.unresolved_keys ?? []).slice(0, 40),
+            verified: (sameVideoVisualCheck.retrieval?.verified_keys ?? []).slice(0, 40),
+            top_scores: sameVideoVisualCheck.top_scores ?? null,
+            candidate_readings: candidateReadings(sameVideoVisualCheck.comparisons, sameVideoVisualCheck.retrieval?.candidate_images),
+            suggestion_gate: sameVideoVisualCheck.retrieval?.suggestion_gate ?? null,
+            rejected: sameVideoVisualCheck.rejected ?? null,
+            contradictions: sameVideoVisualCheck.contradictions ?? null,
+            returned: refreshed.products.slice(0, 12).map((product) => ({
+              id: product.id, class: product.result_class, provenance: product.provenance ?? null, price: product.price ?? null,
+            })),
+          } : undefined,
           routing: routing && routing.telemetry ? {
             mode: routing.telemetry.request_schema_version === 'jev-fabric-v1' ? 'fabric' : 'router',
             commerce_action: routing.commerce_action,
@@ -3620,7 +3675,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           unresolved: (sameVideoVisualCheck.retrieval?.unresolved_keys ?? []).slice(0, 40),
           verified: (sameVideoVisualCheck.retrieval?.verified_keys ?? []).slice(0, 40),
           top_scores: sameVideoVisualCheck.top_scores ?? null,
-          candidate_readings: candidateReadings(sameVideoVisualCheck.comparisons),
+          candidate_readings: candidateReadings(sameVideoVisualCheck.comparisons, sameVideoVisualCheck.retrieval?.candidate_images),
           suggestion_gate: sameVideoVisualCheck.retrieval?.suggestion_gate ?? null,
           rejected: sameVideoVisualCheck.rejected ?? null,
           contradictions: sameVideoVisualCheck.contradictions ?? null,

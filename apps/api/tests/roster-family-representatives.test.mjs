@@ -43,3 +43,32 @@ test('a one-row family yields one representative', () => {
   assert.equal(picks.length, 1);
   assert.equal(picks[0].candidate.identity.canonical_key, 'product:v1:yellow25');
 });
+
+const familyRow = (family, similarity) => ({
+  identity: { canonical_key: `product:v1:${family}`, family, title: family, model: null, color: null, variant_id: null },
+});
+const cmp = (similarity) => ({ source: {}, candidate: {}, similarity, confidence: .95, matching_details: [] });
+
+test('advancing families are the close ones, capped at a stable count', () => {
+  const candidates = ['a', 'b', 'c', 'd'].map((family) => familyRow(family));
+  const comparisons = new Map([['product:v1:a', cmp(.9)], ['product:v1:b', cmp(.8)], ['product:v1:c', cmp(.7)], ['product:v1:d', cmp(.6)]]);
+  assert.equal(reuse.advancingRosterFamiliesCapped({ candidates, comparisons }).join(','), 'a,b,c');
+  // A few hundredths of score noise does not change the set; only a real swap does.
+  comparisons.set('product:v1:c', cmp(.71));
+  comparisons.set('product:v1:b', cmp(.79));
+  assert.equal(reuse.advancingRosterFamiliesCapped({ candidates, comparisons }).join(','), 'a,b,c');
+  comparisons.set('product:v1:c', cmp(.81));
+  assert.equal(reuse.advancingRosterFamiliesCapped({ candidates, comparisons }).join(','), 'a,c,b');
+});
+
+test('an unexamined family always advances regardless of rank', () => {
+  const candidates = ['a', 'b', 'c', 'd'].map((family) => familyRow(family));
+  const comparisons = new Map([['product:v1:a', cmp(.9)], ['product:v1:b', cmp(.8)], ['product:v1:c', cmp(.7)]]);
+  assert.equal(reuse.advancingRosterFamiliesCapped({ candidates, comparisons }).join(','), 'a,b,c,d');
+});
+
+test('a dominant family does not drag unrelated families into the shortlist', () => {
+  const candidates = ['a', 'b', 'c', 'd'].map((family) => familyRow(family));
+  const comparisons = new Map([['product:v1:a', cmp(.97)], ['product:v1:b', cmp(.05)], ['product:v1:c', cmp(.05)], ['product:v1:d', cmp(.05)]]);
+  assert.equal(reuse.advancingRosterFamiliesCapped({ candidates, comparisons }).join(','), 'a');
+});
