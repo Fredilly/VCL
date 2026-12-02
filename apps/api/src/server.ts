@@ -33,7 +33,7 @@ import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerc
 import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
-import { advancingRosterFamilies, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, strictVisualOutcome } from './same-video-verified-reuse.js';
+import { advancingRosterFamilies, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
 import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
 import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
@@ -1179,7 +1179,7 @@ async function confirmSameVideoReuseWithImage(
     // Two representatives per family, not one: a single stored image can be a
     // different colourway and would then stand in for variants it does not show.
     const representatives = [...familyMap].flatMap(([family, list]) =>
-      list.filter((row) => Boolean(storedImage(row))).slice(0, 2).map((candidate) => ({ family, candidate })));
+      selectFamilyRepresentatives({ family, rows: list.filter((row) => Boolean(storedImage(row))), observedColor: description.color }));
     // A family with no stored image has no representative to compare, but it might
     // be the clicked product: page recovery may resolve it later, so it must stay
     // in play rather than vanish with the families that were actually compared.
