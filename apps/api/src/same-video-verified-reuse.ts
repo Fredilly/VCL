@@ -672,6 +672,28 @@ export const PROBABLE_ROSTER_SIMILARITY = 0.8;
 export const PROBABLE_ROSTER_CONFIDENCE = 0.8;
 export const PROBABLE_ROSTER_LIMIT = 3;
 
+/** Same product under two roster handles (e.g. a creator-verified row and an
+ * imported duplicate) is one suggestion, not two. A genuine numeric size
+ * difference (Yellow 25 vs Yellow 40) stays: those are different variants the
+ * crop cannot separate, and showing both is honest. */
+const SUGGESTION_TITLE_NOISE = new Set([
+  'louis', 'vuitton', 'bag', 'bags', 'handbag', 'handbags', 'purse', 'tote',
+  'monogram', 'canvas', 'leather', 'the', 'with', 'and',
+]);
+function suggestionTitleWords(candidate: SameVideoCanonicalCandidate): Set<string> {
+  return new Set(normalizeIdentityText(candidate.identity.title ?? '').split(' ')
+    .filter((word: string) => word && !SUGGESTION_TITLE_NOISE.has(word)));
+}
+export function duplicateRosterSuggestion(a: SameVideoCanonicalCandidate, b: SameVideoCanonicalCandidate): boolean {
+  const wordsA = suggestionTitleWords(a);
+  const wordsB = suggestionTitleWords(b);
+  // Titles are the only comparison: model codes and family keys differ between
+  // handles for the same listing. A colour or size word changes the set, so
+  // Yellow 25 / Yellow 40 and Side Trunk MM / Silver stay separate.
+  if (!wordsA.size || wordsA.size !== wordsB.size) return false;
+  return [...wordsA].every((word) => wordsB.has(word));
+}
+
 /**
  * When the roster has no Exact for this click, the candidates worth showing
  * anyway: strongly alike, with a specific shared detail, and nothing the
@@ -729,9 +751,11 @@ export function probableRosterCandidates(input: {
     if (criticalContradictionKey(comparison)) return [];
     return [{ candidate, similarity: comparison.similarity, confidence: comparison.confidence, corroborated }];
   }).sort((a, b) => Number(b.corroborated) - Number(a.corroborated) || b.similarity - a.similarity || b.confidence - a.confidence
-    || a.candidate.identity.canonical_key.localeCompare(b.candidate.identity.canonical_key))
+    || a.candidate.identity.canonical_key.localeCompare(b.candidate.identity.canonical_key));
+  const unique = admitted.filter((item, index) =>
+    !admitted.slice(0, index).some((previous) => duplicateRosterSuggestion(previous.candidate, item.candidate)))
     .slice(0, PROBABLE_ROSTER_LIMIT);
-  if (admitted.length || !input.allowDetailLess) return admitted;
+  if (unique.length || !input.allowDetailLess) return unique;
   // Nothing was specific enough to prefer. Rather than answer with commerce alone, show
   // the single strongest uncontradicted candidate as SIMILAR — likeness, not identity.
   // This never fires while a detailed candidate exists, so the stricter reading wins
