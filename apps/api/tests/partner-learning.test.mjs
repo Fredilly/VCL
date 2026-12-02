@@ -377,11 +377,10 @@ test('a 41-row roster across ten families resolves through the family round and 
   assert.equal(best.title ?? best.model, 'Louis Vuitton Family3 brown SKU-3', 'the clicked variant wins, not a lookalike');
   assert.equal(best.result_class, 'SIMILAR');
   assert.ok((best.verification_reasons ?? []).some(reason => /family round narrowed/i.test(reason)));
-  // The click gave a colour, so one colour-matched representative per family
-  // (ten), four variants of the clicked family, and a four-way head-to-head: 18
-  // comparisons instead of 41, and the click is answered instead of abstaining
-  // on coverage.
-  assert.equal(verified, 18);
+  // Two representatives per family (twenty), four variants of the clicked
+  // family, one four-way head-to-head: 28 comparisons instead of 41, and the
+  // click is answered instead of abstaining on coverage.
+  assert.equal(verified, 28);
   // The ledger reports what the platform would actually be charged.
   const subrequests = result.verified_mapping.subrequests;
   console.error('MEASURED', JSON.stringify({ subrequests, compared: result.verified_mapping.candidates_compared, verified, stage: retrieval.family_stage }));

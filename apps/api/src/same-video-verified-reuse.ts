@@ -525,11 +525,6 @@ export function selectFamilyRepresentatives<T extends { identity: CanonicalProdu
   family: string;
   rows: T[];
   observedColor?: string | null;
-  /** One representative when the click gave a colour the family can match: the
-   * colour-matched row already covers the only colourway the colour veto will let
-   * through. Two otherwise, so a single unrepresentative colourway cannot stand in
-   * for a family nobody looked at properly. */
-  limit?: number;
 }): Array<{ family: string; candidate: T }> {
   const observed = canonical('color', input.observedColor);
   const picks: T[] = [];
@@ -538,12 +533,10 @@ export function selectFamilyRepresentatives<T extends { identity: CanonicalProdu
     if (matching) picks.push(matching);
   }
   if (!picks.length && input.rows.length) picks.push(input.rows[0]);
-  if ((input.limit ?? 2) > 1) {
-    const firstColor = picks[0] ? rosterRowColor(picks[0].identity) : null;
-    const second = input.rows.find((row) => row !== picks[0] && rosterRowColor(row.identity) !== firstColor)
-      ?? input.rows.find((row) => row !== picks[0]);
-    if (second) picks.push(second);
-  }
+  const firstColor = picks[0] ? rosterRowColor(picks[0].identity) : null;
+  const second = input.rows.find((row) => row !== picks[0] && rosterRowColor(row.identity) !== firstColor)
+    ?? input.rows.find((row) => row !== picks[0]);
+  if (second) picks.push(second);
   return picks.map((candidate) => ({ family: input.family, candidate }));
 }
 
