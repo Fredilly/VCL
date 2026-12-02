@@ -107,3 +107,11 @@ test('every family gets one representative before any gets a second', () => {
   assert.equal(picks.slice(13).join(','), groups.slice(0, 11).map(([, second]) => second).join(','));
   assert.equal(reuse.interleaveFamilyRepresentatives(groups, 10).length, 10);
 });
+
+test('the family round stays inside the invocation budget while covering every family', () => {
+  const groups = Array.from({ length: 13 }, (_, family) => [`f${family}-1`, `f${family}-2`]);
+  const picks = reuse.interleaveFamilyRepresentatives(groups, 20);
+  assert.equal(picks.length, 20);
+  assert.equal(new Set(picks.slice(0, 13)).size, 13, 'all families represented');
+  assert.equal(picks.slice(13).length, 7, 'seven second colourways fit');
+});
