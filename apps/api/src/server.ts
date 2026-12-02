@@ -1245,8 +1245,11 @@ async function confirmSameVideoReuseWithImage(
   if (familyMap.size > 1 && eligible.length > ROSTER_VISUAL_CANDIDATE_LIMIT) {
     // Two representatives per family, not one: a single stored image can be a
     // different colourway and would then stand in for variants it does not show.
+    // When two per family would not fit the ceiling, take one per family instead:
+    // a family with no representative at all can never be found, whichever crop.
+    const representativeLimit = familyMap.size * 2 > ROSTER_VISUAL_CANDIDATE_LIMIT ? 1 : 2;
     const representatives = [...familyMap].flatMap(([family, list]) =>
-      selectFamilyRepresentatives({ family, rows: list.filter((row) => Boolean(storedImage(row))), observedColor: description.color }));
+      selectFamilyRepresentatives({ family, rows: list.filter((row) => Boolean(storedImage(row))), observedColor: description.color, limit: representativeLimit }));
     // A family with no stored image has no representative to compare, but it might
     // be the clicked product: page recovery may resolve it later, so it must stay
     // in play rather than vanish with the families that were actually compared.
