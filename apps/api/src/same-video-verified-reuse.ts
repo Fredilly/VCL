@@ -232,7 +232,16 @@ export function modelNamesContradict(a: string, b: string): boolean {
   const [codeA, codeB] = [modelCode(a), modelCode(b)];
   if (codeA !== codeB) return false;
   if (codeA) return true;
-  return !(phrase(a, b) || phrase(b, a));
+  if (phrase(a, b) || phrase(b, a)) return false;
+  // One name written inside the other is the same model described more fully:
+  // "Noe" and "NeoNoe", "Speedy" and "Speedy Bandouliere 25". A contradiction
+  // needs two different models, not a short and a long name for one.
+  const [short, long] = [normalizeModelName(a), normalizeModelName(b)].sort((x, y) => x.length - y.length);
+  return !(short.length >= 3 && long.includes(short));
+}
+
+function normalizeModelName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
 const CRITICAL_ATTRIBUTES = ['subtype', 'color', 'sleeve', 'brand', 'model', 'material'] as const;
