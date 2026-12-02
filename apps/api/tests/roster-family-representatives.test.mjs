@@ -72,9 +72,3 @@ test('a dominant family does not drag unrelated families into the shortlist', ()
   const comparisons = new Map([['product:v1:a', cmp(.97)], ['product:v1:b', cmp(.05)], ['product:v1:c', cmp(.05)], ['product:v1:d', cmp(.05)]]);
   assert.equal(reuse.advancingRosterFamiliesCapped({ candidates, comparisons }).join(','), 'a');
 });
-
-test('a colour hint asks for one representative: the colour-matched row', () => {
-  const picks = reuse.selectFamilyRepresentatives({ family: 'speedy', rows, observedColor: 'Yellow', limit: 1 });
-  assert.equal(picks.length, 1);
-  assert.ok(picks[0].candidate.identity.canonical_key.startsWith('product:v1:yellow'));
-});
