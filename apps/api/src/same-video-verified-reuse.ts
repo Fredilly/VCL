@@ -2,7 +2,7 @@ import type { ObjectDescription } from './types.js';
 import type { CanonicalProductIdentity } from './canonical-product-memory.js';
 import type { VerifiedProductMapping } from './verified-product-mapping.js';
 import { normalizeIdentityText } from './canonical-product-memory.js';
-import { canonical, compatible, phrase, type ImageComparison } from './verification-evidence.js';
+import { canonical, colorToken, compatible, phrase, type ImageComparison } from './verification-evidence.js';
 
 export type SameVideoReuseReason =
   | 'model_exact'
@@ -519,7 +519,7 @@ export function rosterFamilyKey(identity: CanonicalProductIdentity): string {
 
 /** The colour a roster row declares, from its structured colour or its readable title. */
 export function rosterRowColor(identity: CanonicalProductIdentity): string | null {
-  return canonical('color', identity.color) ?? canonical('color', identity.title);
+  return colorToken(identity.color) ?? colorToken(identity.title);
 }
 
 /**
