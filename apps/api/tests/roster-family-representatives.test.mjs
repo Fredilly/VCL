@@ -98,3 +98,12 @@ test('a pattern word in the title is a declared colour, so the plain monogram ro
   const picks = reuse.selectFamilyRepresentatives({ family: 'carryall', rows: carryall, observedColor: 'Brown', limit: 1 });
   assert.equal(picks[0].candidate.identity.canonical_key, 'product:v1:main');
 });
+
+test('every family gets one representative before any gets a second', () => {
+  const groups = Array.from({ length: 13 }, (_, family) => [`f${family}-1`, `f${family}-2`]);
+  const picks = reuse.interleaveFamilyRepresentatives(groups, 24);
+  assert.equal(picks.length, 24);
+  assert.equal(picks.slice(0, 13).join(','), groups.map(([first]) => first).join(','));
+  assert.equal(picks.slice(13).join(','), groups.slice(0, 11).map(([, second]) => second).join(','));
+  assert.equal(reuse.interleaveFamilyRepresentatives(groups, 10).length, 10);
+});

@@ -33,7 +33,7 @@ import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerc
 import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
-import { advancingRosterFamiliesCapped, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
+import { advancingRosterFamiliesCapped, interleaveFamilyRepresentatives, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
 import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
 import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
@@ -1245,11 +1245,11 @@ async function confirmSameVideoReuseWithImage(
   if (familyMap.size > 1 && eligible.length > ROSTER_VISUAL_CANDIDATE_LIMIT) {
     // Two representatives per family, not one: a single stored image can be a
     // different colourway and would then stand in for variants it does not show.
-    // When two per family would not fit the ceiling, take one per family instead:
-    // a family with no representative at all can never be found, whichever crop.
-    const representativeLimit = familyMap.size * 2 > ROSTER_VISUAL_CANDIDATE_LIMIT ? 1 : 2;
-    const representatives = [...familyMap].flatMap(([family, list]) =>
-      selectFamilyRepresentatives({ family, rows: list.filter((row) => Boolean(storedImage(row))), observedColor: description.color, limit: representativeLimit }));
+    // Interleave them: every family gets its first representative before any family
+    // gets a second, so a family can never drop out of the round entirely, and the
+    // rest of the ceiling buys second colourways for as many families as fit.
+    const representatives = interleaveFamilyRepresentatives([...familyMap].map(([family, list]) =>
+      selectFamilyRepresentatives({ family, rows: list.filter((row) => Boolean(storedImage(row))), observedColor: description.color })), ROSTER_VISUAL_CANDIDATE_LIMIT);
     // A family with no stored image has no representative to compare, but it might
     // be the clicked product: page recovery may resolve it later, so it must stay
     // in play rather than vanish with the families that were actually compared.

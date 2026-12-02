@@ -558,6 +558,21 @@ export function selectFamilyRepresentatives<T extends { identity: CanonicalProdu
   return picks.map((candidate) => ({ family: input.family, candidate }));
 }
 
+/** One representative of every family before any family gets a second, up to the
+ * ceiling. A plain per-family cap either compares every variant or skips whole
+ * families; this keeps every family in play and spends what is left on a second
+ * colourway of the largest families. */
+export function interleaveFamilyRepresentatives<T>(groups: Array<Array<T>>, limit: number): T[] {
+  const selected: T[] = [];
+  const deepest = Math.max(0, ...groups.map((group) => group.length));
+  for (let round = 0; round < deepest && selected.length < limit; round++) {
+    for (const group of groups) {
+      if (group[round] && selected.length < limit) selected.push(group[round]);
+    }
+  }
+  return selected;
+}
+
 /** Two independent retrieval views prevent a guessed model/brand from consuming
  * every slot. Scores order work only; all unexamined identities remain visible
  * to the coverage gate. No creator, product or timestamp rules belong here. */
