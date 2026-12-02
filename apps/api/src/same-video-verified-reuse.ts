@@ -753,7 +753,13 @@ export function probableRosterCandidates(input: {
   /** Similarity floor for a SIMILAR suggestion. Defaults to PROBABLE_ROSTER_SIMILARITY. */
   similarityFloor?: number;
   confidenceFloor?: number;
+  /** False when the family round identified no roster family. The object is then
+   * out of roster: no roster row, however alike, is a candidate for this crop, so
+   * neither a detailed nor a detail-less likeness is surfaced. Undefined leaves the
+   * previous behaviour for callers that do not run a family round. */
+  familyIdentified?: boolean;
 }): Array<{ candidate: SameVideoCanonicalCandidate; similarity: number; confidence: number; corroborated?: boolean }> {
+  if (input.familyIdentified === false) return [];
   // The vocabulary the click itself supports. Title overlap is deliberately
   // absent: a shared word in a listing title neither qualifies a candidate nor
   // disqualifies one. What counts is a visual detail the comparison claims AND
