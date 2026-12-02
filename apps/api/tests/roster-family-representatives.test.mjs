@@ -87,3 +87,14 @@ test('one representative per family when the roster has more families than the c
   assert.equal(picks.length, 1);
   assert.ok(picks[0].candidate.identity.canonical_key.startsWith('product:v1:yellow'));
 });
+
+test('a pattern word in the title is a declared colour, so the plain monogram row is preferred', () => {
+  assert.equal(reuse.rosterRowColor({ title: 'Carryall bag - Multicolor', color: null }), 'multicolor');
+  const carryall = [
+    row('multi', 'Multicolor', 'Carryall bag - Multicolor'),
+    row('black', 'Black', 'Carryall bag - Black'),
+    row('main', null, 'Carryall bag'),
+  ];
+  const picks = reuse.selectFamilyRepresentatives({ family: 'carryall', rows: carryall, observedColor: 'Brown', limit: 1 });
+  assert.equal(picks[0].candidate.identity.canonical_key, 'product:v1:main');
+});

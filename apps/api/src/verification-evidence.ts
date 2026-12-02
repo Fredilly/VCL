@@ -145,6 +145,17 @@ function materialTerms(value: string): Set<string> {
   return terms;
 }
 
+/** A base colour word or a pattern word (monogram, multicolor, checkered) read
+ * from a value or a title. Patterns are colour references for compatibility but
+ * are not base colours, so canonical() alone returns null for them. */
+export function colorToken(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const base = canonical('color', value);
+  if (base) return base;
+  const text = normalize(value);
+  return [...PATTERN_COLORS].find((pattern) => phrase(text, pattern)) ?? null;
+}
+
 export function compatible(attribute: Attribute, a: string, b: string): boolean {
   if (a === b) return true;
   // A more specific subtype is compatible with a genuine parent, never its sibling.
