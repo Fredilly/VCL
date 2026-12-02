@@ -30,6 +30,10 @@
     // reservation, which is what the observed truncation requires.
     "VERIFIER_MAX_TOKENS": "3000",
     "VERIFIER_BATCH_SIZE": "4",
+    // Four batches in flight instead of the default two. Same tokens and same
+    // comparison count; only the wall clock changes. If the provider rate-limits,
+    // the failure counters make it visible and this goes back to two.
+    "VERIFIER_CONCURRENCY": "4",
     "PROBABLE_SIMILARITY": "0.65",
     "PROBABLE_CONFIDENCE": "0.8",
     // Retain OpenRouter as the upstream provider and key source. When the

@@ -8,7 +8,7 @@ import { mergeOcrEvidence, shouldRunOcrRecovery } from './ocr-evidence.js';
 import { parseSelectionPoint, TargetLocalizationError, type SelectionPoint } from './selection-target.js';
 import { CommerceNoResultsError, buildProductQueryVariants, type CommerceProvider, type ProductCandidate, type ProductContext, type ProductQuery } from './commerce.js';
 import { classifyCanonicalRelationship, highConfidenceMetadataContradiction, verifyCandidate, rankVerified } from './candidate-verification.js';
-import { canonical } from './verification-evidence.js';
+import { canonical, compatible } from './verification-evidence.js';
 import { candidateKey, compareCandidateImages, parseSourceImage, imageRequestBudget, safeImageUrl, type VerifierOptions } from './candidate-images.js';
 import { createSubrequestLedger, ledgerFetch, type SubrequestLedger } from './subrequest-ledger.js';
 import type { ImageComparison } from './verification-evidence.js';
@@ -273,6 +273,11 @@ export function narrowedRosterProducts<T extends ProductCandidate>(products: T[]
 type NamedCommerceProvider = { name: string; provider: CommerceProvider; tier: 'primary' | 'fallback' };
 /** Provider attempts per click, retries included: an outage must not multiply cost. */
 const VISION_ATTEMPTS_PER_REQUEST = 4;
+/** Commerce candidates compared per click, across every query. Each query used to
+ * compare eight of its own, so a click with four query groups paid for 32 image
+ * comparisons to fill a panel of about five offers. The cap keeps the strongest
+ * ranked offers and bounds the spend. */
+export const MAX_COMMERCE_COMPARISONS = 12;
 // A 429 needs patience, not another immediate call: the gateway throttles bursts.
 const VISION_RETRY_BACKOFF_MS = 900;
 
@@ -1033,6 +1038,23 @@ type SameVideoVisualCheck = {
   };
 };
 
+/** Variants whose declared colour contradicts the colour the verifier read from
+ * the crop cannot pass the colour veto. Returns the rows still worth comparing:
+ * unknown colours always stay, and a filter that would leave fewer than two rows
+ * is not applied. */
+export function rowsCompatibleWithObservedColor(
+  rows: SameVideoCanonicalCandidate[],
+  observed: string | null,
+): { kept: SameVideoCanonicalCandidate[]; dropped: number } {
+  if (!observed || rows.length <= 4) return { kept: rows, dropped: 0 };
+  const kept = rows.filter((row) => {
+    const declared = canonical('color', row.identity.color);
+    return !declared || compatible('color', observed, declared);
+  });
+  if (kept.length < 2 || kept.length === rows.length) return { kept: rows, dropped: 0 };
+  return { kept, dropped: rows.length - kept.length };
+}
+
 /** Stable, non-cryptographic hash of the image URLs a comparison was set up
  * with. Detects a different primary image or fallback order between runs without
  * storing the URLs themselves. */
@@ -1214,6 +1236,9 @@ async function confirmSameVideoReuseWithImage(
   let shortlisted = eligible;
   let familyStage: { families: number; compared: number; advancing: string[]; best_similarity?: number | null; best_confidence?: number | null } | null = null;
   let shortlistCost = 0;
+  // Colour the independent verifier read from the crop in the family round. Used
+  // only to skip variants whose declared colour already contradicts it.
+  let familyObservedColor: string | null = null;
   // Best family evidence per family key, used to rank variants when the ledger
   // cannot pay for all of them.
   const familyScore = new Map<string, number>();
@@ -1252,6 +1277,12 @@ async function confirmSameVideoReuseWithImage(
         const comparison = familyCall.comparisons.get(candidateKey(stageProducts[index]));
         if (comparison) familyComparisons.set(candidate.identity.canonical_key, comparison);
       });
+      const confidentColors = new Set([...familyComparisons.values()]
+        .map((comparison) => comparison.source?.color)
+        .filter((observation) => observation?.basis === 'image' && observation.confidence >= .9)
+        .map((observation) => canonical('color', observation!.value))
+        .filter((value): value is string => Boolean(value)));
+      if (confidentColors.size === 1) familyObservedColor = [...confidentColors][0];
     }
     // Narrow only when a representative actually identifies the object. A family
     // round that is merely "less unconfident" than the others is not evidence for
@@ -1385,6 +1416,15 @@ async function confirmSameVideoReuseWithImage(
 
   const rows: Array<{ candidate: SameVideoCanonicalCandidate; identity: CanonicalProductIdentity; product: ProductCandidate }> = [];
   const skipReasons: Record<string, number> = {};
+  // A variant whose declared colour contradicts the colour the verifier just read
+  // from the crop cannot pass the colour veto; comparing it spends a model call to
+  // learn nothing. Keep every row with an unknown colour and never let the filter
+  // empty the shortlist. This removes only certain rejections, not a trust gate.
+  const colourFiltered = rowsCompatibleWithObservedColor(shortlisted, familyObservedColor);
+  if (colourFiltered.dropped) {
+    skipReasons.color_prefilter = colourFiltered.dropped;
+    shortlisted = colourFiltered.kept;
+  }
   for (const candidate of shortlisted) {
     let identity = candidate.identity;
     // Trust SKU-bound visual memory ahead of volatile shopping-offer imagery.
@@ -1983,6 +2023,7 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
   const imageBudget = imageRequestBudget();
   if (ledger) imageBudget.ledger = ledger;
   const verification = { retrieved: 0, metadata_prefiltered: 0, light_escalations: 0, compared: 0, image_failures: 0, image_failure_reasons: {} as Record<string, number>, rejected: 0, contradictions: {} as Record<string, number> };
+  let commerceCompared = 0;
   const timing = {
     provider_retrieval_ms: 0,
     candidate_verification_ms: 0,
@@ -2063,7 +2104,8 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
   if (routingActive && routing?.commerce_action === 'SKIP') return respond(queries[0] ?? { query: '', category: description.category, subcategory: description.subcategory, brand: null, model: null, attributes: [] });
 
   const verifyFresh = async (products: ProductCandidate[]) => {
-    const fresh = products.slice(0, 8).filter((product) => {
+    const remaining = Math.max(0, MAX_COMMERCE_COMPARISONS - commerceCompared);
+    const fresh = products.slice(0, Math.min(8, remaining)).filter((product) => {
       const key = candidateKey(product); if (seen.has(key)) return false; seen.add(key); return true;
     });
     verification.retrieved += fresh.length;
@@ -2082,6 +2124,7 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
       const verificationKey = commerceVisionRoute?.key ?? env.GEMINI_API_KEY;
       if (!sourceImage || !verificationKey || !viable.length) return;
       const verificationModel = useOpenRouterVerification ? (env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL) : (env.GEMINI_MODEL || 'gemini-3.5-flash-lite');
+      commerceCompared += viable.length;
       const images = await imageVerifier(
         verificationKey,
         verificationModel,
