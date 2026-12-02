@@ -1750,6 +1750,7 @@ async function confirmSameVideoReuseWithImage(
           t: String(row.identity.model ?? row.mapping.destination ?? '').slice(0, 64),
           s: comparisons.get(row.identity.canonical_key)?.similarity ?? null,
         })) },
+      candidate_images: comparisonImageHashes(rows),
       image_hosts: rows.reduce((acc, row) => {
         try {
           const url = row.product.image_reference ?? '';
