@@ -130,7 +130,11 @@ const MATERIAL_COLORS = new Set([
   'navy', 'burgundy', 'maroon', 'khaki', 'taupe', 'chocolate', 'cognac', 'caramel', 'graphite',
 ]);
 function materialTerms(value: string): Set<string> {
-  const text = normalize(value);
+  // Material means the body, never the trim. The verifier is asked for the body,
+  // but a model that still reports "canvas with leather trim" must not be read
+  // as a leather product (or vetoed against a canvas candidate). Drop
+  // "<material> trim/handle/strap/piping/hardware/lining" phrases.
+  const text = normalize(value).replace(/\b([a-z]+)\s+(?:trim|trimmed|handles?|straps?|piping|hardware|lining)\b/g, ' ');
   // Faux/vegan "leather" is a synthetic, not a leather; keep that distinction.
   if (/\b(faux|vegan|synthetic|pu|pvc|vinyl)\b/.test(text) && /\bleather\b/.test(text)) return new Set(['synthetic']);
   const terms = new Set<string>();
