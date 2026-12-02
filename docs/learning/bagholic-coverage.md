@@ -23,13 +23,19 @@ trust behaviour.
 | Vanity | Multi color | 0.98 mapping | correct |
 | Vanity | main, seed | compared 0.74 / 0.75 on the Multi frame | untested |
 | Bumbag | High Rise | returned via mapping | correct |
-| CarryAll | 4 rows | no ground-truth frame in the sampled clicks | untested |
-| Multipass | 4 rows | no ground-truth frame in the sampled clicks | untested |
+| CarryAll | base, seed FP-1981368 | 0.98 / 0.98 on the monogram CarryAll frame (352,871 ms) | correct |
+| CarryAll | Multicolor, Black | never a ground-truth frame | untested |
+| Multipass | base | 0.96 on the monogram Multipass slide (534,795 ms) | correct |
+| Multipass | Whitish cream | 0.40 on the cream frame (599,400 ms) | family missed for this colourway |
+| Multipass | Calf pink | never a ground-truth frame | untested |
 
-Counts: 13 rows correct (all SIMILAR), 23 untested, 0 incorrect, 0 missed,
-0 false EXACT. Two families (CarryAll, Multipass, eight rows) are discussed in the
-video but none of the 39 sampled HAR frames shows them; they cannot be scored
-without frames.
+Counts: 16 rows correct (all SIMILAR, none EXACT), 20 untested, 0 incorrect,
+0 missed for a grounded SKU, 1 variant miss (cream Multipass), 0 false EXACT.
+CarryAll and Multipass are now grounded: the monogram CarryAll is the hobo frame at
+352,871 ms, the Multipass slide is at 534,795 ms. The frame at 320,091 ms that was
+first taken for a CarryAll is a Neverfull Inside Out, which is out of roster; an
+empty panel there is correct behaviour. Returning a seed and a partner row for the
+same product, or both Speedy sizes, is family/variant retrieval, not SKU Exact.
 
 ## Failure classes and fixes
 
@@ -43,10 +49,18 @@ without frames.
    the other is the same model (PR 508). Verified: NeoNoe 0.98 / 0.98 returned.
 3. **Variant ambiguity.** Side Trunk MM/PM and Speedy 25/40 are indistinguishable
    at the crop; both are shown as SIMILAR. This is honest uncertainty, not a bug.
-4. **Ungrounded variants.** 23 rows never appear in a sampled frame. Coverage here
-   needs frames, not code.
+4. **A family can lose its representative.** With 13 families and a 24-row
+   ceiling, two per family truncated (families dropped) and one per family skipped
+   second colourways. Interleaved selection: every family's first representative,
+   then seconds until the ceiling (PR 512). Verified on the CarryAll frame.
+5. **Pattern words read as no colour.** "Carryall bag - Multicolor" parsed as
+   undeclared and was picked ahead of the monogram row; `colorToken` reads pattern
+   words (PR 511).
+6. **Cream Multipass misses.** The cream row scores 0.40 against the cream frame
+   (leather reference vs canvas crop); the base monogram row is correct at 0.96.
+   Not fixed: it is a variant-reference mismatch, not a gate rule.
 
 ## Cost
 
-Nine live runs this cycle, $0.3034. All runs 0 false EXACT. Candidate verification remains 90% of
+Ten live runs this cycle, $0.3997 (cap $0.40). All runs 0 false EXACT. Candidate verification remains 90% of
 wall time; the coverage runs cost $0.013–$0.057 each at 30–48 s.
