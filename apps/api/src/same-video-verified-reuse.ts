@@ -534,18 +534,27 @@ export function selectFamilyRepresentatives<T extends { identity: CanonicalProdu
   family: string;
   rows: T[];
   observedColor?: string | null;
+  /** One representative when the roster has more families than two per family
+   * would fit: every family must be seen at least once before any family is seen
+   * twice. Two otherwise. */
+  limit?: number;
 }): Array<{ family: string; candidate: T }> {
   const observed = canonical('color', input.observedColor);
   const picks: T[] = [];
   if (observed) {
     const matching = input.rows.find((row) => rosterRowColor(row.identity) === observed);
-    if (matching) picks.push(matching);
+    // No row declares the observed colour: an undeclared row is a better stand-in
+    // than one that declares a different colour, which the colour veto will reject.
+    const undeclared = input.rows.find((row) => !rosterRowColor(row.identity));
+    if (matching ?? undeclared) picks.push((matching ?? undeclared)!);
   }
   if (!picks.length && input.rows.length) picks.push(input.rows[0]);
-  const firstColor = picks[0] ? rosterRowColor(picks[0].identity) : null;
-  const second = input.rows.find((row) => row !== picks[0] && rosterRowColor(row.identity) !== firstColor)
-    ?? input.rows.find((row) => row !== picks[0]);
-  if (second) picks.push(second);
+  if ((input.limit ?? 2) > 1) {
+    const firstColor = picks[0] ? rosterRowColor(picks[0].identity) : null;
+    const second = input.rows.find((row) => row !== picks[0] && rosterRowColor(row.identity) !== firstColor)
+      ?? input.rows.find((row) => row !== picks[0]);
+    if (second) picks.push(second);
+  }
   return picks.map((candidate) => ({ family: input.family, candidate }));
 }
 
