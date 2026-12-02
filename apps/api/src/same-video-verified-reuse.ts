@@ -508,6 +508,38 @@ export function rosterFamilyKey(identity: CanonicalProductIdentity): string {
   return distinctiveWords([identity.title]).slice(0, 3).join(' ') || normalizeIdentityText(identity.title);
 }
 
+/** The colour a roster row declares, from its structured colour or its readable title. */
+export function rosterRowColor(identity: CanonicalProductIdentity): string | null {
+  return canonical('color', identity.color) ?? canonical('color', identity.title);
+}
+
+/**
+ * Up to two rows per family for the family round. Prefer a row whose declared
+ * colour matches the colour the click itself reported, then a different
+ * colourway. Choosing the first two rows in storage order compared two brown
+ * Speedy variants against a yellow click and never put either yellow variant in
+ * play, so the correct row could not be found no matter how the scores fell.
+ * Colour here is a retrieval hint only; the pixel verifier still decides.
+ */
+export function selectFamilyRepresentatives<T extends { identity: CanonicalProductIdentity }>(input: {
+  family: string;
+  rows: T[];
+  observedColor?: string | null;
+}): Array<{ family: string; candidate: T }> {
+  const observed = canonical('color', input.observedColor);
+  const picks: T[] = [];
+  if (observed) {
+    const matching = input.rows.find((row) => rosterRowColor(row.identity) === observed);
+    if (matching) picks.push(matching);
+  }
+  if (!picks.length && input.rows.length) picks.push(input.rows[0]);
+  const firstColor = picks[0] ? rosterRowColor(picks[0].identity) : null;
+  const second = input.rows.find((row) => row !== picks[0] && rosterRowColor(row.identity) !== firstColor)
+    ?? input.rows.find((row) => row !== picks[0]);
+  if (second) picks.push(second);
+  return picks.map((candidate) => ({ family: input.family, candidate }));
+}
+
 /** Two independent retrieval views prevent a guessed model/brand from consuming
  * every slot. Scores order work only; all unexamined identities remain visible
  * to the coverage gate. No creator, product or timestamp rules belong here. */
