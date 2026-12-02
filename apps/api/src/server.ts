@@ -273,6 +273,11 @@ export function narrowedRosterProducts<T extends ProductCandidate>(products: T[]
 type NamedCommerceProvider = { name: string; provider: CommerceProvider; tier: 'primary' | 'fallback' };
 /** Provider attempts per click, retries included: an outage must not multiply cost. */
 const VISION_ATTEMPTS_PER_REQUEST = 4;
+/** The family round's image count. A Workers invocation allows 50 subrequests;
+ * 20 representatives need about 40 (primary image plus fallback, then one model
+ * call per six). Measured: 24 representatives exhausted the invocation before any
+ * comparison completed, and those clicks returned an empty panel with cost 0. */
+const FAMILY_ROUND_CANDIDATE_LIMIT = 20;
 /** Commerce candidates compared per click, across every query. Each query used to
  * compare eight of its own, so a click with four query groups paid for 32 image
  * comparisons to fill a panel of about five offers. The cap keeps the strongest
@@ -1249,7 +1254,7 @@ async function confirmSameVideoReuseWithImage(
     // gets a second, so a family can never drop out of the round entirely, and the
     // rest of the ceiling buys second colourways for as many families as fit.
     const representatives = interleaveFamilyRepresentatives([...familyMap].map(([family, list]) =>
-      selectFamilyRepresentatives({ family, rows: list.filter((row) => Boolean(storedImage(row))), observedColor: description.color })), ROSTER_VISUAL_CANDIDATE_LIMIT);
+      selectFamilyRepresentatives({ family, rows: list.filter((row) => Boolean(storedImage(row))), observedColor: description.color })), FAMILY_ROUND_CANDIDATE_LIMIT);
     // A family with no stored image has no representative to compare, but it might
     // be the clicked product: page recovery may resolve it later, so it must stay
     // in play rather than vanish with the families that were actually compared.
