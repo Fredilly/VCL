@@ -59,6 +59,7 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
   await learning.ingestPartnerRoster(env, rows);
 
   let server;
+  let scored = 0;
   server = loadModule(new URL('../src/server.ts', import.meta.url).pathname, {
     console: { error() {}, warn() {} },
     fetch: async (url, options) => {
@@ -70,6 +71,7 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
         const products = request.contents[0].parts.flatMap((part) => {
           try { const value = JSON.parse(part.text); return typeof value.index === 'number' ? [value] : []; } catch { return []; }
         });
+        scored += products.length;
         return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
           source: sourceEvidence,
           candidates: products.map((row) => ({ index: row.index, attributes: candidateEvidence, confidence: .95,
@@ -100,4 +102,9 @@ test('a roster row the verifier scores 0.94 appears as a SIMILAR result, not com
   assert.ok(gate.admitted > 0);
   assert.ok(gate.material_readings_differ > 0, 'the two readings differed in wording');
   assert.equal(gate.vetoed.material ?? 0, 0, 'a qualified material reading is not a veto');
+  const coverage = result.verified_mapping?.roster_retrieval?.coverage;
+  assert.equal(coverage?.shortlisted, 14);
+  assert.equal(coverage?.reused, 2, 'the two family representatives are not paid for twice');
+  assert.equal(coverage?.compared, 14, 'every shortlisted row has evidence');
+  assert.equal(scored, 34, '22 family representatives + 12 new variant comparisons');
 });

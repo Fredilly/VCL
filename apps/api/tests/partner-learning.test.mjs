@@ -322,8 +322,15 @@ test('HTTP resolver compares every variant of a roster at the ceiling before dec
 
 test('a 41-row roster across ten families resolves through the family round and stays inside the subrequest budget', async () => {
   const { env } = environment();
+  // Family3 spans four colourways so the clicked (brown) variant is a family
+  // representative: the rep selection follows the click's colour.
   const rows = await learning.preparePartnerRoster(env, 'https://api.scoop.shop', input(
-    Array.from({ length: 41 }, (_, i) => offer(`Family${i % 10}`, `SKU-${i}`))), deps);
+    Array.from({ length: 41 }, (_, i) => {
+      const family = `Family${i % 10}`;
+      const sku = `SKU-${i}`;
+      const color = family !== 'Family3' ? 'brown' : sku === 'SKU-3' ? 'brown' : ['black', 'grey', 'white'][i % 3];
+      return offer(family, sku, color);
+    })), deps);
   await learning.ingestPartnerRoster(env, rows);
   Object.assign(env, { GEMINI_API_KEY: 'test-only', BRAVE_SEARCH_API_KEY: 'test-only', BENCHMARK_MODE: 'true' });
   let verified = 0, imageFetches = 0, server;
@@ -342,12 +349,12 @@ test('a 41-row roster across ten families resolves through the family round and 
           try { const value = JSON.parse(part.text); return typeof value.index === 'number' ? [value] : []; } catch { return []; }
         });
         verified += products.length;
-        // A batch spanning several families is the family round; a batch of one
-        // family is the variant round (batches hold six candidates).
-        const familyRound = new Set(products.map(p => (/Family\d+/.exec(p.title) ?? [''])[0])).size > 1;
-        const score = title => familyRound
-          ? (/(^|\s)Family3\b/.test(title) ? .9 : .05)
-          : (/(^|\s)SKU-3(\s|$)/.test(title) ? .97 : .4);
+        // The same candidate must score the same in every round: the family and
+        // variant rounds now send an identical comparison input, so a mock that
+        // keyed the score to the batch shape would fake a difference production
+        // cannot have.
+        const score = title => /(^|\s)SKU-3(\s|$)/.test(title) ? .97
+          : (/(^|\s)Family3\b/.test(title) ? .45 : .05);
         return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ source: visual(.98).source,
           candidates: products.map(row => ({ index: row.index, attributes: visual(.98).candidate, confidence: .98,
             similarity: score(row.title), matching_details: ['distinctive panel stitching and clasp construction'] })) }) }] } }] });
@@ -377,10 +384,11 @@ test('a 41-row roster across ten families resolves through the family round and 
   assert.equal(best.title ?? best.model, 'Louis Vuitton Family3 brown SKU-3', 'the clicked variant wins, not a lookalike');
   assert.equal(best.result_class, 'SIMILAR');
   assert.ok((best.verification_reasons ?? []).some(reason => /family round narrowed/i.test(reason)));
-  // Two representatives per family (twenty), four variants of the clicked
-  // family, one four-way head-to-head: 28 comparisons instead of 41, and the
-  // click is answered instead of abstaining on coverage.
-  assert.equal(verified, 28);
+  // Two representatives per family (twenty), two more variants of the clicked
+  // family (the other two are reused from the family round), and a four-way
+  // head-to-head: 26 comparisons instead of 41, and the click is answered
+  // instead of abstaining on coverage.
+  assert.equal(verified, 26);
   // The ledger reports what the platform would actually be charged.
   const subrequests = result.verified_mapping.subrequests;
   console.error('MEASURED', JSON.stringify({ subrequests, compared: result.verified_mapping.candidates_compared, verified, stage: retrieval.family_stage }));
