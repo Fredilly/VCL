@@ -1031,6 +1031,57 @@ type SameVideoVisualCheck = {
   };
 };
 
+/**
+ * A budget refusal is a reason to abstain from an identity claim, not a reason to
+ * throw away comparisons that already succeeded. Dropping them here removed the
+ * panel entirely: a candidate scored 0.92 and never reached assembly. Keep every
+ * completed comparison (and the counts that explain what is missing) and abstain
+ * with no mapping, so incomplete coverage can never become an EXACT.
+ */
+export function rosterBudgetAbstention(input: {
+  retrieval: NonNullable<SameVideoVisualCheck['retrieval']>;
+  shortlisted: SameVideoCanonicalCandidate[];
+  comparisons: Map<string, ImageComparison>;
+  comparable_rows: number;
+  compared: number;
+  failures: number;
+  failure_reasons: Record<string, number>;
+  skipped: Record<string, number>;
+  usage?: SameVideoVisualCheck['usage'];
+  timing?: SameVideoVisualCheck['timing'];
+}): SameVideoVisualCheck {
+  return {
+    decision: { mapping: null, canonical_key: null, confidence: 0, reason: 'roster_exceeds_visual_budget' },
+    retrieval: {
+      ...input.retrieval,
+      truncated: true,
+      verified_keys: [...input.comparisons.keys()],
+      unresolved_keys: unresolvedRosterCandidateKeys({ candidates: input.shortlisted, comparisons: input.comparisons }),
+      coverage: {
+        shortlisted: input.shortlisted.length,
+        comparable_rows: input.comparable_rows,
+        compared: input.compared,
+        skipped: { ...input.skipped },
+        preview: input.shortlisted.slice(0, 12).map((row) => ({
+          t: String(row.identity.model ?? row.mapping.destination ?? '').slice(0, 64),
+          s: input.comparisons.get(row.identity.canonical_key)?.similarity ?? null,
+        })),
+      },
+    },
+    comparisons: Object.fromEntries(input.comparisons),
+    top_scores: [...input.comparisons].map(([key, comparison]) => ({
+      k: key.slice(0, 120),
+      t: String(input.shortlisted.find((row) => row.identity.canonical_key === key)?.identity.model ?? key).slice(0, 56),
+      s: comparison.similarity, c: comparison.confidence,
+    })).sort((a, b) => b.s - a.s).slice(0, 40),
+    compared: input.compared,
+    failures: input.failures,
+    failure_reasons: { ...input.failure_reasons },
+    ...(input.usage ? { usage: input.usage } : {}),
+    ...(input.timing ? { timing: input.timing } : {}),
+  };
+}
+
 async function confirmSameVideoReuseWithImage(
   env: Env,
   description: ReturnType<typeof normalizeObjectDescription>,
@@ -1574,16 +1625,18 @@ async function confirmSameVideoReuseWithImage(
   const budgetFailures = (images.failure_reasons?.image_budget ?? 0) + (images.failure_reasons?.image_redirect_budget ?? 0)
     + (images.failure_reasons?.subrequest_budget ?? 0);
   if (budgetFailures && unresolvedRosterCandidateKeys({ candidates: shortlisted, comparisons }).length) {
-    return {
-      ...empty,
-      decision: { ...noDecision, reason: 'roster_exceeds_visual_budget' },
-      retrieval: { ...retrieval, truncated: true },
+    return rosterBudgetAbstention({
+      retrieval,
+      shortlisted,
+      comparisons,
+      comparable_rows: rows.length,
       compared: images.compared,
       failures: images.failures,
       failure_reasons: { ...skipReasons, ...(images.failure_reasons ?? {}) },
+      skipped: { ...skipReasons },
       usage: images.usage,
       timing: images.timing,
-    };
+    });
   }
 
   // Coverage is judged over the candidates this click put in play. A family that
