@@ -56,33 +56,3 @@ test('a genuinely different material still withholds the suggestion', () => {
   });
   assert.equal(out.length, 0);
 });
-
-test('two roster handles for one product collapse to one suggestion', () => {
-  const candidate = (key, title, model = null) => ({
-    identity: { canonical_key: `product:v1:${key}`, model, family: 'trunkie', variant_id: model, visual_references: [], merchant_refs: [], title },
-    mapping: { product_id: key, destination: `https://shop/${key}`, title, image_reference: `https://api.vcl.article6.org/product-reference/${'a'.repeat(64)}` },
-  });
-  const candidates = [candidate('m14526', 'Louis Vuitton Trunkie Bag Monogram', 'M14526'), candidate('imported', 'Trunkie Bag')];
-  const comparisons = new Map([
-    ['product:v1:m14526', comparison(.72, .88)],
-    ['product:v1:imported', comparison(.72, .88)],
-  ]);
-  const out = reuse.probableRosterCandidates({ candidates, comparisons, allowDetailLess: true, similarityFloor: .65, confidenceFloor: .8 });
-  assert.equal(out.length, 1, 'one product, one suggestion');
-  assert.equal(reuse.duplicateRosterSuggestion(candidates[0], candidates[1]), true);
-});
-
-test('genuine size variants stay separate suggestions', () => {
-  const candidate = (key, title) => ({
-    identity: { canonical_key: `product:v1:${key}`, model: null, family: 'speedy', variant_id: null, visual_references: [], merchant_refs: [], title },
-    mapping: { product_id: key, destination: `https://shop/${key}`, title, image_reference: `https://api.vcl.article6.org/product-reference/${'a'.repeat(64)}` },
-  });
-  const candidates = [candidate('y25', 'Speedy Bag Bandouliere - Yellow 25'), candidate('y40', 'Speedy Bag Bandouliere - Yellow 40')];
-  const comparisons = new Map([
-    ['product:v1:y25', comparison(.92, .95)],
-    ['product:v1:y40', comparison(.92, .95)],
-  ]);
-  const out = reuse.probableRosterCandidates({ candidates, comparisons, allowDetailLess: true, similarityFloor: .65, confidenceFloor: .8 });
-  assert.equal(out.length, 2);
-  assert.equal(reuse.duplicateRosterSuggestion(candidates[0], candidates[1]), false);
-});

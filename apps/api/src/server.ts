@@ -9,7 +9,7 @@ import { parseSelectionPoint, TargetLocalizationError, type SelectionPoint } fro
 import { CommerceNoResultsError, buildProductQueryVariants, type CommerceProvider, type ProductCandidate, type ProductContext, type ProductQuery } from './commerce.js';
 import { classifyCanonicalRelationship, highConfidenceMetadataContradiction, verifyCandidate, rankVerified } from './candidate-verification.js';
 import { canonical } from './verification-evidence.js';
-import { candidateKey, compareCandidateImages, parseSourceImage, imageRequestBudget, safeImageUrl, type ImageVerification, type VerifierOptions } from './candidate-images.js';
+import { candidateKey, compareCandidateImages, parseSourceImage, imageRequestBudget, safeImageUrl, type VerifierOptions } from './candidate-images.js';
 import { createSubrequestLedger, ledgerFetch, type SubrequestLedger } from './subrequest-ledger.js';
 import type { ImageComparison } from './verification-evidence.js';
 import { EbayAuth } from './ebay-auth.js';
@@ -988,7 +988,7 @@ type SameVideoVisualCheck = {
     truncated?: boolean;
     family_stage?: { families: number; compared: number; advancing: string[]; best_similarity?: number | null; best_confidence?: number | null };
     /** Why rows in play did not reach the verifier. Counts only. */
-    coverage?: { shortlisted: number; comparable_rows: number; compared: number; reused?: number; skipped: Record<string, number>; preview?: { t: string; s: number | null }[] };
+    coverage?: { shortlisted: number; comparable_rows: number; compared: number; skipped: Record<string, number>; preview?: { t: string; s: number | null }[] };
     /** What the SIMILAR suggestion gate admitted and which attribute vetoed the rest. Counts only. */
     suggestion_gate?: { compared: number; admitted: number; material_readings_differ: number; vetoed: Record<string, number> };
     image_hosts?: Record<string, number>;
@@ -1167,44 +1167,6 @@ async function confirmSameVideoReuseWithImage(
     return [...new Set(candidates.sort((a, b) => Number(b.includes('/product-reference/')) - Number(a.includes('/product-reference/'))))];
   };
   const storedImage = (candidate: SameVideoCanonicalCandidate): string | null => storedImages(candidate)[0] ?? null;
-  // The family round and the variant round must send the same comparison input if a
-  // representative's evidence is to be reusable: same image, title, metadata and
-  // verifier options. Building one product here for both rounds also removes the
-  // silent contract drift that made reuse unsafe.
-  const comparisonImages = (candidate: SameVideoCanonicalCandidate): string[] => {
-    const curated = (candidate.mapping.reference_images ?? []).filter((url) => Boolean(url && safeImageUrl(url)));
-    return [...new Set([...storedImages(candidate), ...curated])];
-  };
-  const comparisonMetadata = (identity: SameVideoCanonicalCandidate['identity']) => ({
-    ...(identity.brand ? { brand: identity.brand } : {}),
-    ...(identity.model ? { model: identity.model } : {}),
-    category: identity.object_type,
-    ...(identity.color ? { color: identity.color } : {}),
-    ...(identity.material ? { material: identity.material } : {}),
-  });
-  const comparisonProduct = (candidate: SameVideoCanonicalCandidate): ProductCandidate => {
-    const images = comparisonImages(candidate);
-    return {
-      id: candidate.identity.canonical_key,
-      title: candidate.identity.title,
-      brand: candidate.identity.brand,
-      model: candidate.identity.model,
-      category: candidate.identity.object_type,
-      image_reference: images[0] ?? null,
-      image_references: images,
-      provenance: 'canonical_verified',
-      destination: candidate.mapping.destination,
-      price: null,
-      currency: null,
-      result_class: 'RELATED',
-      relationship: 'RELATED',
-      metadata: comparisonMetadata(candidate.identity),
-    };
-  };
-  // Representatives compared in the family round, keyed by canonical identity, so
-  // the variant round can reuse the evidence instead of buying it twice.
-  const familyComparisons = new Map<string, ImageComparison>();
-  const familyProducts = new Map<string, ProductCandidate>();
   // Without a family round the entire roster has to be compared, or none of it:
   // a shortlist would leave the coverage gate unsatisfiable.
   let shortlisted = eligible;
@@ -1222,15 +1184,27 @@ async function confirmSameVideoReuseWithImage(
     // be the clicked product: page recovery may resolve it later, so it must stay
     // in play rather than vanish with the families that were actually compared.
     const familiesWithoutImage = [...familyMap].filter(([, list]) => !list.some((row) => Boolean(storedImage(row)))).map(([family]) => family);
-    const stageProducts = representatives.map(({ candidate }) => {
-      const product = comparisonProduct(candidate);
-      familyProducts.set(candidate.identity.canonical_key, product);
-      return product;
-    });
+    const stageProducts = representatives.map(({ candidate }) => ({
+      id: candidate.identity.canonical_key,
+      title: candidate.identity.title,
+      brand: candidate.identity.brand,
+      model: candidate.identity.model,
+      category: candidate.identity.object_type,
+      image_reference: storedImage(candidate),
+      image_references: storedImages(candidate),
+      provenance: 'canonical_verified',
+      destination: candidate.mapping.destination,
+      price: null,
+      currency: null,
+      result_class: 'RELATED' as const,
+      relationship: 'RELATED' as const,
+      metadata: { category: candidate.identity.object_type },
+    }));
     let familyError: string | null = null;
     const familyCall = stageProducts.length ? await compareCandidateImages(
       key, model, sourceImage, seen, stageProducts, undefined, budget, verifierConfig,
     ).catch((error) => { familyError = error instanceof Error ? error.message.slice(0, 140) : String(error).slice(0, 140); return null; }) : null;
+    const familyComparisons = new Map<string, ImageComparison>();
     if (familyCall) {
       representatives.forEach(({ candidate }, index) => {
         const comparison = familyCall.comparisons.get(candidateKey(stageProducts[index]));
@@ -1371,15 +1345,6 @@ async function confirmSameVideoReuseWithImage(
   const skipReasons: Record<string, number> = {};
   for (const candidate of shortlisted) {
     let identity = candidate.identity;
-    // Already compared with this exact input in the family round: reuse it.
-    // Recovering another image here would make the two calls different evidence.
-    const familyProduct = familyComparisons.has(candidate.identity.canonical_key)
-      ? familyProducts.get(candidate.identity.canonical_key)
-      : undefined;
-    if (familyProduct) {
-      rows.push({ candidate, identity, product: familyProduct });
-      continue;
-    }
     // Trust SKU-bound visual memory ahead of volatile shopping-offer imagery.
     // This is a candidate reference, never an automatic Exact decision.
     const preferredImage = preferredCanonicalReference(identity);
@@ -1515,22 +1480,16 @@ async function confirmSameVideoReuseWithImage(
   let verifierKey = key;
   let verifierModel = model;
   let verifierConfigActive: VerifierOptions = verifierConfig;
-  const pendingRows = rows.filter((row) => !familyComparisons.has(row.identity.canonical_key));
-  const noVerification: ImageVerification = {
-    comparisons: new Map(), failures: 0, compared: 0, failure_reasons: {},
-    usage: { provider: useOpenRouter ? 'openrouter' : 'gemini', model: 'none', requests: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-    timing: { image_fetch_ms: 0, model_ms: 0, total_ms: 0, batches: [] },
-  };
-  let images = pendingRows.length ? await compareCandidateImages(
+  let images = await compareCandidateImages(
     verifierKey,
     verifierModel,
     sourceImage,
     seen,
-    pendingRows.map((row) => row.product),
+    rows.map((row) => row.product),
     undefined,
     budget,
     verifierConfigActive,
-  ).catch(() => null) : noVerification;
+  ).catch(() => null);
 
   const verifierBroken = Boolean(images) && images!.compared === 0 && (
     Boolean(images!.provider_unavailable)
@@ -1544,7 +1503,7 @@ async function confirmSameVideoReuseWithImage(
     const fallbackModel = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
     const fallbackConfig: VerifierOptions = { ...verifierOptions(env, false), pixelOnlySource: true, readAsset };
     const retried = await compareCandidateImages(
-      fallbackKey, fallbackModel, sourceImage, seen, pendingRows.map((row) => row.product), undefined, budget, fallbackConfig,
+      fallbackKey, fallbackModel, sourceImage, seen, rows.map((row) => row.product), undefined, budget, fallbackConfig,
     ).catch(() => null);
     if (retried && retried.compared > 0) {
       images = retried;
@@ -1566,11 +1525,6 @@ async function confirmSameVideoReuseWithImage(
 
   const comparisons = new Map<string, ImageComparison>();
   for (const row of rows) {
-    const reusable = familyComparisons.get(row.identity.canonical_key);
-    if (reusable) {
-      comparisons.set(row.identity.canonical_key, reusable);
-      continue;
-    }
     const comparison = images.comparisons.get(candidateKey(row.product));
     if (comparison) comparisons.set(row.identity.canonical_key, comparison);
   }
@@ -1676,7 +1630,7 @@ async function confirmSameVideoReuseWithImage(
       shortlisted,
       comparisons,
       comparable_rows: rows.length,
-      compared: comparisons.size,
+      compared: images.compared,
       failures: images.failures,
       failure_reasons: { ...skipReasons, ...(images.failure_reasons ?? {}) },
       skipped: { ...skipReasons },
@@ -1745,8 +1699,7 @@ async function confirmSameVideoReuseWithImage(
     decision,
     retrieval: { ...retrieval, verified_keys: [...comparisons.keys()],
       unresolved_keys: unresolvedRosterCandidateKeys({ candidates: shortlisted, comparisons }),
-      coverage: { shortlisted: shortlisted.length, comparable_rows: rows.length, compared: comparisons.size,
-        reused: rows.length - pendingRows.length, skipped: { ...skipReasons },
+      coverage: { shortlisted: shortlisted.length, comparable_rows: rows.length, compared: images.compared, skipped: { ...skipReasons },
         // What actually reached verification, so recall can be measured separately
         // from whether the verifier accepted it. Without this, an empty panel cannot
         // be told apart from a shortlist that never held the right product.
