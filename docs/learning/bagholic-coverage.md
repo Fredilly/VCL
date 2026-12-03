@@ -26,7 +26,7 @@ trust behaviour.
 | CarryAll | base, seed FP-1981368 | 0.98 / 0.98 on the monogram CarryAll frame (352,871 ms) | correct |
 | CarryAll | Multicolor, Black | never a ground-truth frame | untested |
 | Multipass | base | 0.96 on the monogram Multipass slide (534,795 ms) | correct |
-| Multipass | Whitish cream | 0.40 on the cream frame (599,400 ms) | family missed for this colourway |
+| Multipass | Whitish cream | 0.40 on the cream frame (599,400 ms) | reference image is plain leather, not the cream canvas shown |
 | Multipass | Calf pink | never a ground-truth frame | untested |
 
 Counts: 16 rows correct (all SIMILAR, none EXACT), 20 untested, 0 incorrect,
@@ -60,7 +60,37 @@ same product, or both Speedy sizes, is family/variant retrieval, not SKU Exact.
    (leather reference vs canvas crop); the base monogram row is correct at 0.96.
    Not fixed: it is a variant-reference mismatch, not a gate rule.
 
+## Final audit and acceptance status (2026-12-03)
+
+The 39 selected frames were reviewed as a contact sheet. Additional distinct SKUs:
+black CarryAll (352,871 ms is the monogram; 371,000 ms the black) returns through
+the mapping; the Flower floral and Roses Neverfull frames (23:10 UTC) returned
+empty panels because only the classic/checkered representatives were compared —
+correct-family retrieval, variant not compared. The Vanity main, Red 20 and White
+multicolor 30 frames could not be scored: from 23:13 UTC every verifier call
+returned HTTP 403 (`model_http_403` 23, `model_provider_unavailable` 8, 0
+comparisons, $0 spent), and it persisted past 00:01 UTC. The final acceptance gate
+is blocked on that provider failure, not on the roster logic.
+
+### Cream Multipass: reference image, not matching logic
+
+Frame 599,400 ms shows cream monogram canvas. The roster row's destination image
+(Poshmark 6ad91e4a…) is a plain vanilla leather bag with no monogram, and the
+listing title mixes "Vanilla Calf Leather" with "Monogram Canvas". The verifier
+scored 0.40 and material verification did not accept leather as canvas — correct.
+Replacing that reference is roster data, not a code change; material verification
+must not be weakened to accommodate it.
+
+### Retrieval levels
+
+- Confirmed exact identity: none. No run has returned EXACT.
+- Correct SKU retrieval as SIMILAR: CarryAll base/seed 0.98, Multipass base 0.96,
+  NeoNoe 0.98, Trunkie 0.99, Vanity 0.98, black CarryAll mapping.
+- Correct-family, unresolved variant: Side Trunk MM/PM (0.95 vs 0.45–0.65),
+  Speedy Yellow 25/40 (0.90/0.95), Neverfull classic/Flower/Roses (0.72/0.85,
+  variants not compared).
+
 ## Cost
 
-Ten live runs this cycle, $0.3997 (cap $0.40). All runs 0 false EXACT. Candidate verification remains 90% of
+Final cycle: $0.1351 before the provider outage (cap $0.50). All runs 0 false EXACT. Candidate verification remains 90% of
 wall time; the coverage runs cost $0.013–$0.057 each at 30–48 s.
