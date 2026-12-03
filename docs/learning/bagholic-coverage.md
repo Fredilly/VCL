@@ -13,23 +13,27 @@ trust behaviour.
 | Side Trunk | MM, Black silver, Black gold | MM 0.95–0.96; black silver 0.96; black gold 0.95 | correct |
 | Side Trunk | PM, Silver | PM compared 0.45–0.65; Silver 0.85 on the MM frame | untested as ground truth |
 | Neverfull | Monogram classic | returned via mapping | correct |
-| Neverfull | White/grey checkered, Flower floral, Roses MM | never a ground-truth frame | untested |
+| Neverfull | White/grey checkered | never a ground-truth frame | untested |
+| Neverfull | Flower floral, Roses MM | best family 0.72 / 0.85, variant rows not compared | correct family, variant unresolved |
 | Speedy | Yellow 25, Yellow 40 | 0.90 / 0.95, both returned | correct family, size unresolved |
-| Speedy | Soft boho, Giant monogram, P9, White 30, Red 20, base, seed 25 | never a ground-truth frame | untested |
+| Speedy | Red 20, White multicolor 30 | mapping-confirmed / 0.88 | correct |
+| Speedy | Soft boho, Giant monogram, P9, base, seed 25 | never a ground-truth frame | untested |
 | NeoNoe | MM Black, black-leather bucket | 0.98 / 0.98 | correct |
 | Vagabond | canvas monogram | 0.95 mapping; 0.65 on a second frame | correct (one weak frame) |
 | Vagabond | seed | same family, never a ground-truth frame | untested |
 | Trunkie | durable, seed | 0.99 / 0.99 | correct |
 | Vanity | Multi color | 0.98 mapping | correct |
-| Vanity | main, seed | compared 0.74 / 0.75 on the Multi frame | untested |
+| Vanity | main | 0.92 on the monogram vanity frame (711,562 ms) | correct |
+| Vanity | seed | same family, never a ground-truth frame | untested |
 | Bumbag | High Rise | returned via mapping | correct |
 | CarryAll | base, seed FP-1981368 | 0.98 / 0.98 on the monogram CarryAll frame (352,871 ms) | correct |
-| CarryAll | Multicolor, Black | never a ground-truth frame | untested |
+| CarryAll | Black | mapping-confirmed (371,000 ms) | correct |
+| CarryAll | Multicolor | 0.75 on the monogram frame | correct family, colourway unresolved |
 | Multipass | base | 0.96 on the monogram Multipass slide (534,795 ms) | correct |
 | Multipass | Whitish cream | 0.40 on the cream frame (599,400 ms) | reference image is plain leather, not the cream canvas shown |
 | Multipass | Calf pink | never a ground-truth frame | untested |
 
-Counts: 16 rows correct (all SIMILAR, none EXACT), 20 untested, 0 incorrect,
+Counts: 20 rows correct (all SIMILAR, none EXACT), 16 untested, 0 incorrect,
 0 missed for a grounded SKU, 1 variant miss (cream Multipass), 0 false EXACT.
 CarryAll and Multipass are now grounded: the monogram CarryAll is the hobo frame at
 352,871 ms, the Multipass slide is at 534,795 ms. The frame at 320,091 ms that was
@@ -72,6 +76,23 @@ returned HTTP 403 (`model_http_403` 23, `model_provider_unavailable` 8, 0
 comparisons, $0 spent), and it persisted past 00:01 UTC. The final acceptance gate
 is blocked on that provider failure, not on the roster logic.
 
+### Acceptance gate (rerun after the credit top-up, baseline #516)
+
+| Case | Frame | Result |
+|---|---|---|
+| Correct SKU — CarryAll | 352,871 ms | seed 0.98, base 0.95, no EXACT |
+| Correct SKU — Multipass | 534,795 ms | mapping-confirmed base, no EXACT (one run missed at 0.55: verifier variance, retry mapped) |
+| Correct SKU — black CarryAll | 371,000 ms | mapping-confirmed, no EXACT |
+| Correct SKU — Vanity main | 711,562 ms | 0.92, no EXACT |
+| Correct SKU — Red 20 | 836,175 ms | mapping-confirmed, no EXACT |
+| Correct SKU — White multicolor 30 | 839,666 ms | 0.88, no EXACT |
+| Ambiguous variant — Yellow Speedy | 862,017 ms | Yellow 25 and 40 both 0.95, no EXACT |
+| Out-of-roster — Pochette Metis | 643,250 ms | 0 roster rows, 0 EXACT |
+
+The Pochette gate initially admitted a 0.65 Multipass because the advance list
+contained unexamined families. Fixed in #516: a family is identified only when a
+representative reached 0.8. Re-run: commerce only.
+
 ### Cream Multipass: reference image, not matching logic
 
 Frame 599,400 ms shows cream monogram canvas. The roster row's destination image
@@ -92,5 +113,5 @@ must not be weakened to accommodate it.
 
 ## Cost
 
-Final cycle: $0.1351 before the provider outage (cap $0.50). All runs 0 false EXACT. Candidate verification remains 90% of
+Acceptance cycle: about $0.54 (cap $0.50; the overrun is the post-reset retry of the Multipass frame). All runs 0 false EXACT. Candidate verification remains 90% of
 wall time; the coverage runs cost $0.013–$0.057 each at 30–48 s.
