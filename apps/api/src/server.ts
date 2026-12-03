@@ -1043,6 +1043,16 @@ type SameVideoVisualCheck = {
   };
 };
 
+/** A family counts as identified only when a representative actually reached the
+ * firm-reading bar. The advance list can contain families that were merely never
+ * examined; on an out-of-roster crop that made the family gate admit a 0.65
+ * likeness (Pochette Metis → Multipass). */
+export const FAMILY_IDENTIFIED_SIMILARITY = 0.8;
+export function rosterFamilyIdentified(stage: { advancing?: string[]; best_similarity?: number | null } | null | undefined): boolean {
+  return Boolean(stage && (stage.advancing?.length ?? 0) > 0
+    && (stage.best_similarity ?? 0) >= FAMILY_IDENTIFIED_SIMILARITY);
+}
+
 /** Variants whose declared colour contradicts the colour the verifier read from
  * the crop cannot pass the colour veto. Returns the rows still worth comparing:
  * unknown colours always stay, and a filter that would leave fewer than two rows
@@ -3593,7 +3603,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // a wrong-family guess, not an honest alternative. Keep the fallback only
       // when a family advanced.
       const familyStage = sameVideoVisualCheck.retrieval?.family_stage;
-      const familyIdentified = (familyStage?.advancing?.length ?? 0) > 0;
+      const familyIdentified = rosterFamilyIdentified(familyStage);
       const rosterSuggestions: ProductCandidate[] = probableRosterCandidates({
         candidates: canonicalRows,
         comparisons: rosterComparisons,
