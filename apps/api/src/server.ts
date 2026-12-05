@@ -1296,10 +1296,7 @@ async function confirmSameVideoReuseWithImage(
       model: candidate.identity.model,
       category: candidate.identity.object_type,
       image_reference: storedImage(candidate),
-      // Family round: primary reference only. Fallback URLs belong to the variant
-      // round; spending them on exploratory representatives exhausted the 32-fetch
-      // budget before the variants were compared (measured: 0 variant comparisons).
-      image_references: [],
+      image_references: storedImages(candidate),
       provenance: 'canonical_verified',
       destination: candidate.mapping.destination,
       price: null,
