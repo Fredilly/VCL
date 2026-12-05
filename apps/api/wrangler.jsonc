@@ -28,7 +28,11 @@
     // reached, so a SIMILAR roster suggestion was impossible to show.
     // Frozen for the validation run: verify in batches of four inside a 3000-token
     // reservation, which is what the observed truncation requires.
-    "VERIFIER_MAX_TOKENS": "3000",
+    // 3,000 tokens truncated 56 comparison batches in one 45-click session; a
+    // truncated reply is a valid JSON prefix, so those candidates were never
+    // scored and the click returned less than it had evidence for. 6,000 keeps a
+    // four-image batch inside the reply budget without changing the prompt.
+    "VERIFIER_MAX_TOKENS": "6000",
     "VERIFIER_BATCH_SIZE": "4",
     // Four batches in flight instead of the default two. Same tokens and same
     // comparison count; only the wall clock changes. If the provider rate-limits,
