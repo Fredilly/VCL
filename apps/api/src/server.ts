@@ -2427,6 +2427,54 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     }
     return jsonResponse({ count: rows.length, rows });
   }
+  if (request.method === 'GET' && path === '/admin/provider-check') {
+    // Read-only credential diagnostic. Returns status, limits and a sanitized
+    // provider message; never the key or a request header.
+    const presented = request.headers.get('x-scoop-diag-token') ?? '';
+    const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+    if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+    const route = openAIVisionCredentials(env);
+    const report: Record<string, unknown> = {
+      openrouter: route ? { configured: true, base: route.endpoint ?? 'https://openrouter.ai/api/v1/chat/completions', model: route.model } : { configured: false },
+      gemini: { configured: Boolean(env.GEMINI_API_KEY) },
+    };
+    if (route) {
+      const base = route.endpoint ?? 'https://openrouter.ai/api/v1/chat/completions';
+      const keyUrl = base.replace(/\/chat\/completions.*$/, '/key');
+      try {
+        const response = await fetch(keyUrl, { headers: { authorization: `Bearer ${route.key}` }, signal: AbortSignal.timeout(8000) });
+        const body = await response.json().catch(() => null) as { data?: Record<string, unknown>; error?: { message?: string } | string } | null;
+        const data = body?.data ?? {};
+        (report.openrouter as Record<string, unknown>).key_status = response.status;
+        (report.openrouter as Record<string, unknown>).key = {
+          label: data.label ?? null,
+          limit: data.limit ?? null,
+          usage: data.usage ?? null,
+          limit_remaining: data.limit_remaining ?? null,
+          is_free_tier: data.is_free_tier ?? null,
+        };
+        const message = typeof body?.error === 'string' ? body.error : body?.error?.message ?? null;
+        if (message) (report.openrouter as Record<string, unknown>).error = String(message).replace(/sk-[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 200);
+      } catch (error) {
+        (report.openrouter as Record<string, unknown>).key_status = 0;
+        (report.openrouter as Record<string, unknown>).error = (error instanceof Error ? error.name : 'fetch_failed').slice(0, 80);
+      }
+    }
+    if (env.GEMINI_API_KEY) {
+      try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, { signal: AbortSignal.timeout(8000) });
+        const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+        (report.gemini as Record<string, unknown>).status = response.status;
+        if (body?.error?.message) (report.gemini as Record<string, unknown>).error = String(body.error.message).slice(0, 200);
+      } catch (error) {
+        (report.gemini as Record<string, unknown>).status = 0;
+        (report.gemini as Record<string, unknown>).error = (error instanceof Error ? error.name : 'fetch_failed').slice(0, 80);
+      }
+    }
+    return jsonResponse(report);
+  }
   if (request.method === 'GET' && path === '/admin/decisions-read') {
       // Read-only, scoped: a dedicated token that can list decision records and
       // nothing else. Deliberately separate from the admin master token.

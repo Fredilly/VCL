@@ -902,11 +902,15 @@ export async function compareCandidateImages(
             if (![429, 500, 502, 503, 504].includes(result.status)) {
               // Auth failures never heal by retrying, and later batches must not
               // spend their own calls discovering the same thing.
-              if ([401, 403].includes(result.status) || (result.status === 404 && !isDefaultOpenRouter)) providerUnavailableReason = reason;
+              if ([401, 403].includes(result.status) || (result.status === 404 && !isDefaultOpenRouter)) {
+                providerUnavailableReason = reason;
+                if (budget.ledger) budget.ledger.providerDown = reason;
+              }
               // A billing refusal is terminal for the whole interaction: every further
               // batch would pay the same discovery. Measured: one 402 produced 53 more.
               if (result.status === 402) {
                 providerUnavailableReason = 'billing_unavailable';
+                if (budget.ledger) budget.ledger.providerDown = 'billing_unavailable';
                 billingDetail = describeBillingRefusal(result.text, activeModel, model, 12000);
                 failure('billing_refused');
               }
@@ -914,7 +918,10 @@ export async function compareCandidateImages(
             }
             // A hard rate limit that survives recovery means the provider is
             // unavailable for the rest of this interaction, not for one batch.
-            if (attempt + 1 >= maxAttempts && result.status === 429) providerUnavailableReason = reason;
+            if (attempt + 1 >= maxAttempts && result.status === 429) {
+              providerUnavailableReason = reason;
+              if (budget.ledger) budget.ledger.providerDown = reason;
+            }
             delayMs = Math.min(15000, Math.max(backoffMs * 2 ** attempt, result.retryAfterMs ?? 0));
             continue;
           }
