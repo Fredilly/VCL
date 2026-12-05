@@ -1043,6 +1043,26 @@ type SameVideoVisualCheck = {
   };
 };
 
+/** How much of the verifier actually ran, independent of whether anything matched.
+ * A blocked provider is not a no-match, and a click with some failed batches is not
+ * a clean result. */
+export type ProviderOutcome = 'OK' | 'PARTIAL_FAILURE' | 'PROVIDER_BLOCKED' | 'NO_MATCH';
+const BLOCKING_PROVIDER_REASONS = new Set(['billing_unavailable', 'model_http_401', 'model_http_403', 'model_privacy_unavailable']);
+export function providerOutcome(input: {
+  unavailable?: string | null;
+  compared: number;
+  visible: number;
+  completed: boolean;
+  sawFailure: boolean;
+}): ProviderOutcome {
+  if (input.unavailable && BLOCKING_PROVIDER_REASONS.has(input.unavailable)) {
+    return input.compared > 0 || input.visible > 0 ? 'PARTIAL_FAILURE' : 'PROVIDER_BLOCKED';
+  }
+  if (input.unavailable) return input.compared > 0 || input.visible > 0 ? 'PARTIAL_FAILURE' : 'OK';
+  if (input.visible === 0 && input.completed && !input.sawFailure) return 'NO_MATCH';
+  return 'OK';
+}
+
 /** A family counts as identified only when a representative actually reached the
  * firm-reading bar. The advance list can contain families that were merely never
  * examined; on an out-of-roster crop that made the family gate admit a 0.65
@@ -2092,6 +2112,13 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
     const visible = verifierUnavailable && sourceImage
       ? accepted.filter(product => product.verification_status === 'multimodal')
       : accepted;
+    const outcome = providerOutcome({
+      unavailable: verifierUnavailable,
+      compared: verification.compared,
+      visible: visible.length,
+      completed: completedProviderAttempt,
+      sawFailure: sawProviderFailure,
+    });
     const state = verifierUnavailable && !visible.length
       ? 'TEMPORARILY_UNAVAILABLE' as const
       : visible.length
@@ -2101,12 +2128,22 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
         : sawProviderFailure
           ? 'TEMPORARILY_UNAVAILABLE' as const
           : 'NO_RESULTS' as const;
+    const ranked = env.SCOOP_SIMILAR_ONLY === 'true' && sourceImage
+      ? alphaCommerceRelevance(dedupeProducts(rankVerified(visible)), description.model_candidate)
+      : dedupeProducts(rankVerified(visible));
+    // Some batches never ran: a candidate that could not be compared must not be
+    // presented as Exact. Similar is still useful; identity is not established.
+    const products = outcome === 'PARTIAL_FAILURE'
+      ? ranked.map((product) => product.result_class === 'EXACT'
+        ? { ...product, result_class: 'SIMILAR' as const, relationship: 'SIMILAR' as const,
+            verification_reasons: [...(product.verification_reasons ?? []), 'provider batches failed; identity not complete'] }
+        : product)
+      : ranked;
     return {
       query,
-      products: env.SCOOP_SIMILAR_ONLY === 'true' && sourceImage
-        ? alphaCommerceRelevance(dedupeProducts(rankVerified(visible)), description.model_candidate)
-        : dedupeProducts(rankVerified(visible)),
+      products,
       state,
+      provider_outcome: outcome,
       providers_configured: providers.map((p) => p.name),
       providers_used: [...providersUsed],
       attempts,
@@ -3873,9 +3910,13 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           visual_failure_reasons: sameVideoVisualCheck.failure_reasons,
         },
         latency_ms: total_ms,
+        provider_outcome: resolved.provider_outcome,
         timing: { ...resolved.timing, total_ms },
-        ...(resolved.state === 'TEMPORARILY_UNAVAILABLE' ? { failure_state: 'TEMPORARILY_UNAVAILABLE', retryable: true } :
-          resolved.state === 'NO_RESULTS' ? { failure_state: 'NO_RESULTS', retryable: false } : {}) });
+        ...(resolved.provider_outcome === 'PROVIDER_BLOCKED' ? { failure_state: 'PROVIDER_BLOCKED', retryable: false } :
+          resolved.provider_outcome === 'PARTIAL_FAILURE' ? { failure_state: 'PARTIAL_FAILURE', retryable: true } :
+          resolved.provider_outcome === 'NO_MATCH' ? { failure_state: 'NO_MATCH', retryable: false } :
+          resolved.state === 'TEMPORARILY_UNAVAILABLE' ? { failure_state: 'TEMPORARILY_UNAVAILABLE', retryable: true } :
+          resolved.state === 'NO_RESULTS' ? { failure_state: 'NO_RESULTS', retryable: false } : {}) }, resolved.provider_outcome === 'PROVIDER_BLOCKED' ? 503 : 200);
     }
     return jsonResponse({ error: 'Not found' }, 404);
   } catch (error) {

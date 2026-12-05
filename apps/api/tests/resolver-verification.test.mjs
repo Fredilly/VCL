@@ -819,3 +819,33 @@ test('provider provenance preserved through category-aware routing', async () =>
     if (product.provider === 'etsy') assert.equal(product.provenance, 'etsy:listings');
   }
 });
+
+test('a provider 403 with no successful batch is PROVIDER_BLOCKED, not no-results', async () => {
+  const blocked = async () => ({ comparisons: new Map(), compared: 0, failures: 1, provider_unavailable: 'model_http_403' });
+  const result = await resolveProducts([{ name: 'test', provider: { async search() { return [candidate]; } }, tier: 'primary' }], [queries[0]], description, env, undefined, source, blocked);
+  assert.equal(result.state, 'TEMPORARILY_UNAVAILABLE');
+  assert.equal(result.provider_outcome, 'PROVIDER_BLOCKED');
+  assert.equal(result.products.length, 0);
+});
+
+test('some successful batches with a blocked provider are PARTIAL_FAILURE and never Exact', async () => {
+  const partial = async (...args) => {
+    const result = await verifier(...args);
+    return { ...result, provider_unavailable: 'model_http_403' };
+  };
+  const result = await resolveProducts([{ name: 'test', provider: { async search() { return [candidate]; } }, tier: 'primary' }], [queries[0]], description, env, undefined, source, partial);
+  assert.equal(result.provider_outcome, 'PARTIAL_FAILURE');
+  assert.equal(result.products.length, 1);
+  assert.ok(result.products.every((product) => product.result_class !== 'EXACT'), 'incomplete coverage cannot be Exact');
+});
+
+test('a complete run with no match is NO_MATCH, distinct from a provider failure', async () => {
+  const bad = async (...args) => {
+    const result = await verifier(...args);
+    for (const [key, value] of result.comparisons) result.comparisons.set(key, { ...value, candidate: { ...value.candidate, color: { value: 'red', confidence: 0.99, basis: 'image' } } });
+    return result;
+  };
+  const result = await resolveProducts([{ name: 'test', provider: { async search() { return [candidate]; } }, tier: 'primary' }], [queries[0]], description, env, undefined, source, bad);
+  assert.equal(result.state, 'NO_RESULTS');
+  assert.equal(result.provider_outcome, 'NO_MATCH');
+});

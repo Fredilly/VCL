@@ -13,7 +13,10 @@ async function getInstallId() {
   return cachedInstallId = created;
 }
 
-function friendlyError(responseStatus?: number, providerMessage?: string, reason?: string) {
+function friendlyError(responseStatus?: number, providerMessage?: string, reason?: string, failureState?: string) {
+  if (failureState === 'PROVIDER_BLOCKED') {
+    return { error: 'Scoop\'s product service is unavailable right now. Try again later.', failure_state: 'PROVIDER_BLOCKED', retryable: false };
+  }
   const detail = `${providerMessage ?? ''} ${reason ?? ''}`.toLowerCase();
   const temporarilyUnavailable = [429, 502, 503, 504].includes(responseStatus ?? 0) ||
     detail.includes('temporarily unavailable') || detail.includes('rate limit') || detail.includes('quota') ||
@@ -177,7 +180,8 @@ export default defineBackground(() => {
       }
       if (!response.ok) {
         sendResponse(friendlyError(response.status, typeof payload?.error === 'string' ? payload.error : undefined,
-          typeof payload?.reason === 'string' ? payload.reason : undefined));
+          typeof payload?.reason === 'string' ? payload.reason : undefined,
+          typeof payload?.failure_state === 'string' ? payload.failure_state : undefined));
         return;
       }
       sendResponse(payload);
