@@ -107,12 +107,23 @@ a matching change.
 
 Profiles live in `tools/test-profiles.mjs` and are selected by
 `SCOOP_TEST_PROFILE`; they never write wrangler vars or change the deployed model.
+The Cloudflare candidate fails closed unless the owner confirms included capacity
+and remaining neurons: the binding does not expose quota, so an assumption would
+risk a charge.
 Cheap models stay experimental until a role-specific benchmark passes on identical
 crops, candidate images and prompts, with recall, false EXACT, JSON reliability,
 latency and actual cost recorded.
 
 Golden fixture availability is a preflight (`tools/golden-fixtures.mjs`): missing
 frames fail before any provider call and are never silently skipped.
+
+## 4b. Verified product memory — contracts prepared, disabled
+
+`apps/api/src/verified-product-memory.ts` defines the three layers and the
+admission rules without any caller. `VERIFIED_PRODUCT_MEMORY` is off by default.
+Deterministic tests cover a false match, contradictory evidence, roster revision,
+correction revocation, unseen selections and stale offers (offers are never served
+from memory). No production path reads this module yet.
 
 ## 5. Roster intake across brands and categories
 
