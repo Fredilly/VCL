@@ -1296,10 +1296,7 @@ async function confirmSameVideoReuseWithImage(
       model: candidate.identity.model,
       category: candidate.identity.object_type,
       image_reference: storedImage(candidate),
-      // Family round: primary reference only. Fallback URLs belong to the variant
-      // round; spending them on exploratory representatives exhausted the 32-fetch
-      // budget before the variants were compared (measured: 0 variant comparisons).
-      image_references: [],
+      image_references: storedImages(candidate),
       provenance: 'canonical_verified',
       destination: candidate.mapping.destination,
       price: null,
@@ -1809,7 +1806,9 @@ async function confirmSameVideoReuseWithImage(
   // did not fail because the verifier was unsure.
   const lateBudgetFailures = (failureReasons.subrequest_budget ?? 0) + (failureReasons.image_budget ?? 0)
     + (failureReasons.image_redirect_budget ?? 0) + (failureReasons.model_budget ?? 0);
-  if (!decision.mapping && lateBudgetFailures) {
+  // A stray fallback fetch over budget is not a budget refusal when the round
+  // actually compared its candidates. Only an empty comparison pass is budget.
+  if (!decision.mapping && images.compared === 0 && lateBudgetFailures) {
     decision = { mapping: null, canonical_key: null, confidence: 0, reason: 'roster_exceeds_visual_budget' };
     retrieval.truncated = true;
   }
