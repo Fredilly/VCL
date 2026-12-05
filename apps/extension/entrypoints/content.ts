@@ -206,6 +206,7 @@ type CommerceResponse = {
   products: ProductCandidate[];
   latency_ms: number;
   state?: 'RESULTS' | 'NO_RESULTS' | 'TEMPORARILY_UNAVAILABLE';
+  failure_state?: 'PROVIDER_BLOCKED' | 'PARTIAL_FAILURE' | 'NO_MATCH' | 'TEMPORARILY_UNAVAILABLE' | 'NO_RESULTS';
   identity_confirmation?: 'required';
   providers_used?: string[];
   timing?: { provider_retrieval_ms?: number; candidate_verification_ms?: number; total_ms?: number };
@@ -373,6 +374,13 @@ async function renderProducts(panel: HTMLElement, commerce: CommerceResponse, ev
       Object.assign(summary.style, { opacity: '0.6', fontSize: '11px', marginBottom: '6px' });
       panel.appendChild(summary);
     }
+  }
+
+  if (commerce.failure_state === 'PARTIAL_FAILURE' && commerce.products.length) {
+    const partial = document.createElement('div');
+    partial.textContent = 'Some comparisons failed; results may be incomplete.';
+    Object.assign(partial.style, { opacity: '0.75', fontSize: '11px', marginBottom: '6px' });
+    panel.appendChild(partial);
   }
 
   if (!commerce.products.length) {
