@@ -1,0 +1,49 @@
+name: Provider diagnose
+
+# Manual, read-only credential check. Prints status, limits and sanitized error
+# messages only; never the key. No model tokens are spent and nothing deploys.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      OPENROUTER_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      GATEWAY_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+      GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: OpenRouter key and account
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "OPENROUTER_API_KEY set: $([ -n "${OPENROUTER_KEY:-}" ] && echo yes || echo no)"
+          echo "AI_GATEWAY_API_KEY set: $([ -n "${GATEWAY_KEY:-}" ] && echo yes || echo no)"
+          echo "GEMINI_API_KEY set: $([ -n "${GEMINI_KEY:-}" ] && echo yes || echo no)"
+          for name in OPENROUTER GATEWAY; do
+            key="${OPENROUTER_KEY:-}"; [ "$name" = GATEWAY ] && key="${GATEWAY_KEY:-}"
+            [ -z "$key" ] && continue
+            echo "--- $name /key"
+            code=$(curl -sS -m 20 -o /tmp/key.json -w '%{http_code}' https://openrouter.ai/api/v1/key -H "Authorization: Bearer $key" || echo 000)
+            echo "status=$code"
+            jq -c '{data: (.data // null), error: (.error.message // .error // null)}' /tmp/key.json 2>/dev/null | sed -E 's/sk-[A-Za-z0-9_-]+/[redacted]/g' | head -c 1200; echo
+          done
+      - name: Model availability and privacy metadata
+        shell: bash
+        run: |
+          set -uo pipefail
+          code=$(curl -sS -m 20 -o /tmp/models.json -w '%{http_code}' https://openrouter.ai/api/v1/models || echo 000)
+          echo "models_status=$code"
+          jq -r '.data[]? | select(.id=="google/gemini-3.5-flash-lite") | {id, pricing, top_provider, architecture}' /tmp/models.json 2>/dev/null | head -c 1200; echo
+      - name: Gemini key validity
+        shell: bash
+        run: |
+          set -uo pipefail
+          [ -z "${GEMINI_KEY:-}" ] && { echo 'GEMINI_API_KEY not set'; exit 0; }
+          code=$(curl -sS -m 20 -o /tmp/gemini.json -w '%{http_code}' "https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_KEY}" || echo 000)
+          echo "gemini_models_status=$code"
+          jq -c '{error: (.error.message // null)}' /tmp/gemini.json 2>/dev/null | sed -E 's/AIza[A-Za-z0-9_-]+/[redacted]/g' | head -c 600; echo
