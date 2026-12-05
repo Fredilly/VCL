@@ -43,6 +43,17 @@ Invalidation:
 - an appearance mapping older than the roster revision it was built from is
   re-checked before it can support EXACT.
 
+Only **verified, non-contradictory identity evidence** may be persisted and
+reused. A comparison that failed a contradiction check, fell below the trust bar,
+or came from a failed/truncated batch is not memory. A correction or roster edit
+**revokes** the affected mappings immediately, and a memory miss falls back to the
+normal resolution path — memory is never allowed to guess or to suppress a fresh
+lookup.
+
+Validation is on **unseen selections**, not identical replay: a mapping may only
+be promoted if it resolves crops it was not built from, with the same trust rules
+and no new false EXACT.
+
 Storage uses the existing `VERIFIED_PRODUCT_LEDGER` Durable Object. No new
 Durable Object, alarm, queue or paid store.
 
@@ -54,8 +65,10 @@ Reported from recorded traffic, not estimates:
 - **false cache match rate** — sampled human review of memory-served panels,
   separate for EXACT and SIMILAR; target zero false EXACT;
 - **blended cost per useful Scoop** — all inference, image, storage and
-  onboarding cost divided by panels that returned a correct roster product or an
-  explicit, correct no-match;
+  onboarding cost divided by panels that returned a correct roster product;
+- **correct no-match** — reported separately from a useful commercial result. A
+  correct rejection is a good outcome, not revenue, and must not be pooled with
+  successful product matches in the value metric;
 - **miss cost** — cost of a resolution that had to run inference;
 - **stale rate** — memory answers invalidated by a roster or offer change;
 - **storage per 1,000 mappings** and DO request/storage cost;
@@ -75,8 +88,10 @@ become the default until a frozen benchmark says it can carry the product:
   false EXACT;
 - **promotion gate:** recall non-inferior within 3 points, zero false EXACT,
   Golden suite green, blended cost per useful Scoop lower;
-- if it fails, 3.5 stays default and 2.5 is used only for memory-resolved crops
-  or an explicitly cheaper pass.
+- if it fails, the **current validated production model stays the baseline**.
+  There is no production cheaper pass, not even for memory-resolved crops; a
+  cheaper pass for a narrower role needs its own role-specific benchmark before
+  it is enabled.
 
 No threshold is lowered to make 2.5 pass. Model choice is deployment config, not
 a matching change.
@@ -95,7 +110,8 @@ one creator:
 - failures are recorded as intake defects, not patched per product.
 
 Self-serve means paste video + list → preview → publish, under 15 minutes,
-without the founder.
+without the founder. Intake rows still pass the existing roster-outlier and
+Golden gates before they can influence production results.
 
 ## 6. Commercial hypotheses — creators, brands, sponsors compete
 
@@ -148,14 +164,21 @@ never fund consumer clicks on its own.
 
 ## 8. Evidence gates (no calendar)
 
-**Gate 0 — memory prototype**
+**Gate 0 — reliability and memory prototype (parallel)**
+Reliability fixes (truncation, image budget, 403 retries) land first or in
+parallel; memory is not promoted on top of a pipeline that still loses batches.
 Existing DO only. Identity / appearance / offer separated; roster revision
-invalidates mappings. Pass: replaying one recorded session serves ≥50% of
-resolutions from memory with identical outputs and zero new inference.
+revokes mappings; only verified, non-contradictory evidence is stored; a miss
+falls back to normal resolution. Pass: replaying one recorded session serves
+≥50% of resolutions from memory with identical outputs and zero new inference,
+**and** the same mappings resolve unseen selections from that video without a
+new false EXACT.
 
 **Gate 1 — economics measured**
-Reported hit rate, false-match sample, blended cost per useful Scoop, storage.
-Pass: ≥80% hit on a warm video, blended cost <$0.01, zero false EXACT in sample.
+Reported hit rate, false-match sample, blended cost per useful Scoop, correct
+no-match rate (separate from useful results), storage and revocation count.
+Pass: ≥80% hit on a warm video, blended cost <$0.01, zero false EXACT in sample,
+revocation works on a roster edit.
 
 **Gate 2 — model benchmark**
 2.5 vs 3.5 on frozen frames across two brands. Pass: recall within 3 points,
@@ -192,18 +215,30 @@ cost per useful Scoop <$0.002.
 - Any new Durable Object, alarm, queue, paid vector store or background
   processing outside a user-triggered request.
 
-## 10. Cost policy
+## 10. Alpha budget and cost policy
 
-Cloudflare spend stays within the existing **$5** policy. No new Durable
-Objects, no alarms, no paid infrastructure, no uncontrolled background
-processing. Memory uses `VERIFIED_PRODUCT_LEDGER`; model choice uses the
-existing OpenRouter/Gemini path; every experiment is capped and recorded.
+Alpha limits count **expensive attempts before provider work**, including
+failures and retries. A truncated, refused or retried attempt consumes the same
+allowance as a successful one, so a provider outage cannot be used to exceed the
+budget. There is a per-install limit and a **global** alpha budget; both fail
+closed before any provider call.
+
+Cloudflare spend stays within the existing **$5** policy and the mandatory
+`AGENTS.md` limits: no new Durable Objects, alarms, persistent connections,
+background polling, unbounded retries, paid experiments or new paid services;
+overage limits stay at $0.01 unless the owner approves; learning-blob write
+allowances and bounded-scan rules are unchanged. Memory uses
+`VERIFIED_PRODUCT_LEDGER`; model choice uses the existing OpenRouter/Gemini
+path; every experiment is capped and recorded.
 
 ## 11. Immediate next actions
 
-1. Implement the three-layer memory in the existing ledger and instrument §3.
-2. Fix truncation, image-budget and 403 reliability; report empty-panel rate.
-3. Run the 2.5 benchmark at Gate 2; do not switch default before it passes.
+1. Fix truncation, image-budget and 403 reliability; report empty-panel rate.
+   Reliability lands first or in parallel with memory.
+2. Implement the three-layer memory in the existing ledger and instrument §3;
+   store only verified, non-contradictory evidence, with revocation and safe miss.
+3. Run the 2.5 benchmark at Gate 2; if it fails, keep the validated production
+   baseline and run no cheaper production pass.
 4. Extend roster intake to the Gate 3 matrix (3 brands, 2 categories).
 5. Run ICP tests in parallel; no dashboards or integrations until a paid pilot.
 6. Keep the consumer alpha free and capped; keep pricing copy ready.
