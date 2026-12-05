@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveProfile, requireCredentials, estimateCostUsd, PROFILES } from '../../../tools/test-profiles.mjs';
+import * as profiles from '../../../tools/test-profiles.mjs';
+const { resolveProfile, requireCredentials, estimateCostUsd, PROFILES } = profiles;
+const loadProfiles = () => profiles;
 
 test('MOCK is the default and never asks for a credential', () => {
   assert.equal(resolveProfile(undefined), PROFILES.MOCK);
@@ -30,4 +32,11 @@ test('live profiles report missing credentials without inventing them', () => {
 test('cost estimate follows list prices', () => {
   const cost = estimateCostUsd('google/gemini-3.5-flash-lite', 1_000_000, 100_000);
   assert.ok(Math.abs(cost - (0.30 + 0.25)) < 1e-9);
+});
+
+test('Cloudflare included capacity fails closed unless the owner confirms it', () => {
+  const { cloudflareCapacity } = loadProfiles();
+  assert.equal(cloudflareCapacity({}).allowed, false);
+  assert.equal(cloudflareCapacity({ CLOUDFLARE_AI_FREE_CAPACITY_CONFIRMED: 'true' }).allowed, false);
+  assert.equal(cloudflareCapacity({ CLOUDFLARE_AI_FREE_CAPACITY_CONFIRMED: 'true', CLOUDFLARE_AI_NEURONS_REMAINING: '5000' }).allowed, true);
 });

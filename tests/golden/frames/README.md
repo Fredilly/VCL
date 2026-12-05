@@ -30,3 +30,17 @@ credential-free.
 
 A case with no frame is recorded `BLOCKED_NO_FRAME` — neither a pass nor a
 product failure. It never silently disappears from the run.
+
+## Capturing the five frames locally
+
+`tools/capture-golden-frames.mjs` drives a real, signed-in Chrome over the
+DevTools protocol; it never reads or exports cookies.
+
+1. Quit Chrome. Run `node tools/capture-golden-frames.mjs --login`, sign in to
+   YouTube once in the window that opens, then close it.
+2. Run `node tools/capture-golden-frames.mjs`. Each case is sought to its frozen
+   `url_at_time`, paused, and captured from the video element only.
+3. Run `node tools/golden-fixtures.mjs --write-manifest` to record checksums.
+
+Capture is refused when the page has no video element (bot wall, consent, DRM).
+Nothing is fabricated and a failed case stays missing.

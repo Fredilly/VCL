@@ -16,3 +16,6 @@ tests/benchmark/spike-4f/local/
 
 # Partner product lists and intake reports stay local
 roster-intake/
+
+# local Golden capture profile (never commit)
+.golden-chrome/

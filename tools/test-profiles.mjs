@@ -57,6 +57,18 @@ export function requireCredentials(profile, env = process.env) {
   return missing;
 }
 
+/** Workers AI's included capacity is not exposed by the binding. Never run the
+ * Cloudflare candidate on an assumption: require an explicit confirmation and a
+ * positive remaining-neuron count supplied by the account owner. */
+export function cloudflareCapacity(env = process.env) {
+  if (env.CLOUDFLARE_AI_FREE_CAPACITY_CONFIRMED !== 'true') {
+    return { allowed: false, reason: 'included_capacity_unverified' };
+  }
+  const remaining = Number(env.CLOUDFLARE_AI_NEURONS_REMAINING ?? NaN);
+  if (!Number.isFinite(remaining) || remaining <= 0) return { allowed: false, reason: 'no_included_capacity' };
+  return { allowed: true, remaining };
+}
+
 export function estimateCostUsd(model, promptTokens, completionTokens) {
   const price = PRICES[model];
   if (!price) return null;
