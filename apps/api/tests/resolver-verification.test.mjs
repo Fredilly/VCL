@@ -849,3 +849,18 @@ test('a complete run with no match is NO_MATCH, distinct from a provider failure
   assert.equal(result.state, 'NO_RESULTS');
   assert.equal(result.provider_outcome, 'NO_MATCH');
 });
+
+test('a blocked OpenRouter key falls back once to the healthy Gemini credential', async () => {
+  const openrouterEnv = { VISION_PROVIDER: 'openrouter', OPENROUTER_API_KEY: 'or-key', GEMINI_API_KEY: 'gem-key' };
+  let keys = [];
+  const blockedThenFallback = async (key, ...args) => {
+    keys.push(key);
+    if (key === 'or-key') return { comparisons: new Map(), compared: 0, failures: 1, provider_unavailable: 'model_http_403' };
+    return verifier(key, ...args);
+  };
+  const result = await resolveProducts([{ name: 'test', provider: { async search() { return [candidate]; } }, tier: 'primary' }], [queries[0]], description, openrouterEnv, undefined, source, blockedThenFallback);
+  assert.deepEqual(keys, ['or-key', 'gem-key']);
+  assert.equal(result.provider_outcome, 'OK');
+  assert.equal(result.verification.image_failure_reasons.verifier_fallback_gemini, 1);
+  assert.equal(result.products.length, 1);
+});

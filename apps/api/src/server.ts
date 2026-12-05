@@ -2180,7 +2180,7 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
       if (!sourceImage || !verificationKey || !viable.length) return;
       const verificationModel = useOpenRouterVerification ? (env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL) : (env.GEMINI_MODEL || 'gemini-3.5-flash-lite');
       commerceCompared += viable.length;
-      const images = await imageVerifier(
+      let images = await imageVerifier(
         verificationKey,
         verificationModel,
         sourceImage,
@@ -2190,6 +2190,24 @@ export async function resolveProducts(providers: NamedCommerceProvider[], querie
         imageBudget,
         verifierOptions(env, useOpenRouterVerification),
       );
+      // A blocked OpenRouter key must not take the click down while the
+      // independently configured Gemini credential is healthy. One fallback call
+      // per round, same budget, same trust contract; the marker is telemetry only.
+      if (images.compared === 0 && images.provider_unavailable && useOpenRouterVerification && env.GEMINI_API_KEY) {
+        const retried = await imageVerifier(
+          env.GEMINI_API_KEY,
+          env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+          sourceImage,
+          description,
+          viable,
+          context,
+          imageBudget,
+          verifierOptions(env, false),
+        ).catch(() => null);
+        if (retried && (retried.compared > 0 || !retried.provider_unavailable)) {
+          images = { ...retried, failure_reasons: { ...(retried.failure_reasons ?? {}), verifier_fallback_gemini: 1 } };
+        }
+      }
       if (images.provider_unavailable) verifierUnavailable = images.provider_unavailable;
       verification.compared += images.compared;
       verification.image_failures += images.failures;
