@@ -96,6 +96,24 @@ become the default until a frozen benchmark says it can carry the product:
 No threshold is lowered to make 2.5 pass. Model choice is deployment config, not
 a matching change.
 
+## 4a. Testing profiles (isolation from production)
+
+- **MOCK** — recorded comparisons and fixtures, zero inference. Default for
+  engineering, UI, error handling and regression tests.
+- **CHEAP** — live integration only: Cloudflare included capacity first, then
+  Gemini 2.5 Flash-Lite, Qwen Flash and GPT-5 Nano. Never a promotion source.
+- **REFERENCE** — the validated production model; required for Golden and any
+  recognition-quality promotion.
+
+Profiles live in `tools/test-profiles.mjs` and are selected by
+`SCOOP_TEST_PROFILE`; they never write wrangler vars or change the deployed model.
+Cheap models stay experimental until a role-specific benchmark passes on identical
+crops, candidate images and prompts, with recall, false EXACT, JSON reliability,
+latency and actual cost recorded.
+
+Golden fixture availability is a preflight (`tools/golden-fixtures.mjs`): missing
+frames fail before any provider call and are never silently skipped.
+
 ## 5. Roster intake across brands and categories
 
 `roster-intake` turns a description, document, CSV/TSV, JSON or list of seller
