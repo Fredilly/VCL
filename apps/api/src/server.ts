@@ -1806,7 +1806,9 @@ async function confirmSameVideoReuseWithImage(
   // did not fail because the verifier was unsure.
   const lateBudgetFailures = (failureReasons.subrequest_budget ?? 0) + (failureReasons.image_budget ?? 0)
     + (failureReasons.image_redirect_budget ?? 0) + (failureReasons.model_budget ?? 0);
-  if (!decision.mapping && lateBudgetFailures) {
+  // A stray fallback fetch over budget is not a budget refusal when the round
+  // actually compared its candidates. Only an empty comparison pass is budget.
+  if (!decision.mapping && images.compared === 0 && lateBudgetFailures) {
     decision = { mapping: null, canonical_key: null, confidence: 0, reason: 'roster_exceeds_visual_budget' };
     retrieval.truncated = true;
   }
