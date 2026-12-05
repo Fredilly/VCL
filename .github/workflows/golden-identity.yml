@@ -39,6 +39,12 @@ on:
         default: '5'
         type: choice
         options: ['1', '3', '5']
+      require_frames:
+        description: 'Fail before spending when a frozen frame is missing'
+        required: false
+        default: 'true'
+        type: choice
+        options: ['true', 'false']
 
 permissions:
   contents: read
@@ -102,6 +108,18 @@ jobs:
           if [ -z "${BRAVE_SEARCH_API_KEY}${SERPAPI_API_KEY}" ]; then
             echo 'Missing commerce credential: configure BRAVE_SEARCH_API_KEY or SERPAPI_API_KEY'
             exit 1
+          fi
+
+      - name: Golden fixtures preflight
+        shell: bash
+        env:
+          REQUIRE_FRAMES: ${{ inputs.require_frames }}
+        run: |
+          set -euo pipefail
+          if [ "${REQUIRE_FRAMES:-true}" = "true" ]; then
+            node tools/golden-fixtures.mjs --require
+          else
+            node tools/golden-fixtures.mjs
           fi
 
       - name: Build the API
