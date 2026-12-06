@@ -101,7 +101,11 @@ export class OpenRouterVisionProvider implements VisionProvider {
           // them through Cloudflare's provider-native OpenRouter route, but do
           // not send them to an unrelated OpenAI-compatible gateway.
           ...(this.endpoint === DEFAULT_OPENROUTER_ENDPOINT || /gateway\.ai\.cloudflare\.com\/v1\/[^/]+\/[^/]+\/openrouter(?:\/|$)/.test(this.endpoint) ? {
-            provider: { data_collection: 'deny', zdr: true },
+            // 2.5 Flash-Lite has no zero-data-retention endpoint on OpenRouter; asking
+            // for one returns an empty provider set. Keep no-training enforcement.
+            provider: /gemini-2\.5-flash-lite/.test(this.model)
+              ? { data_collection: 'deny' }
+              : { data_collection: 'deny', zdr: true },
           } : {}),
           response_format: { type: 'json_object' },
           temperature: 0.2,
