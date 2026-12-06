@@ -289,10 +289,18 @@ per component, not per provider.
 **Gate 3 — intake generalises**
 3 brands, 2 categories, 2 input shapes. Pass: no manual SKU entry, reviewer
 confirms parsed variants, <15 min per video self-serve.
+*Progress 2026-12-06:* parse-only validation passed on 16 rows across 5 brands,
+3 categories and 4 formats (CSV, TSV, JSON, outline/description), with duplicate
+merge and CSV round-trip checks. Fixed flat lists discarding a `Video:` preamble.
+Not passed: live offer/image resolution outside Bagholic remains unvalidated.
 
 **Gate 4 — ICP evidence**
 One signed paid pilot and three LOIs/repeat requests across creators, brands or
 sponsors. Pass: pilot paid, not promised.
+*Progress 2026-12-06:* three creators and three brands researched and qualified
+from public evidence, pilot offer and outreach templates drafted, one-page report
+template written. **No prospect contacted; no LOI or pilot.** Founder must approve
+target and sender before outreach.
 
 **Gate 5 — first revenue**
 One creator or brand paying, cost per creator under $10/month, minimal CSV
@@ -335,12 +343,16 @@ experiment is capped and recorded. OpenRouter is optional and not purchased.
 
 ## 11. Immediate next actions
 
-1. After the UTC reset, run the daily benchmark: candidate verification first,
-   then attributes/OCR/localization, cheapest model first.
+1. At 00:10 UTC the daily runner consumes the reset allowance: candidate
+   verification first, then attributes/OCR/localization, cheapest model first.
+   It stops before any reservation it cannot afford.
 2. Validate Gemma, Moondream and Llama schemas on one bounded call each; record
    failures and do not repeat them more than three times.
 3. Build the leaderboard until at least one Cloudflare model has a measured role;
    promote per component only through Gate 2.
-4. Expand fixtures beyond handbags once the initial component tests pass.
-5. Keep commercial validation parallel: ICP interviews/audits, no build.
+4. Gate 3 next evidence: `--local` resolution on one footwear, one apparel and
+   one electronics list with reachable seller pages; record READY and image
+   availability, or the block.
+5. Gate 4 next action: founder chooses the first creator and approves sender;
+   then send the drafted message and log it in the tracker.
 6. Keep memory disabled until reliability passes on reference-quality evidence.
