@@ -166,7 +166,7 @@ export default defineBackground(() => {
       const token = typeof stored?.[ALPHA_TOKEN_KEY] === 'string' ? stored[ALPHA_TOKEN_KEY] : '';
       return fetch(`https://api.vcl.article6.org/${endpoint}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Scoop-Install-Id': installId, ...(token ? { 'X-Scoop-Alpha-Token': token } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-Scoop-Install-Id': installId, 'X-Scoop-Extension-Version': browser.runtime.getManifest?.().version ?? '0.0.0', ...(token ? { 'X-Scoop-Alpha-Token': token } : {}) },
       body: JSON.stringify(body),
     }); }).then(async (response) => {
       const payload = await response.json();
