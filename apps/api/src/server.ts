@@ -122,6 +122,7 @@ export interface Env {
   ALPHA_ACCESS_LEDGER?: AlphaAccessNamespaceLike;
   ALPHA_DAILY_SCOOP_LIMIT?: string;
   ALPHA_PILOT_BUDGET_USD?: string;
+  GLOBAL_INFERENCE_BUDGET_USD?: string;
   ALPHA_MAX_SCOOP_COST_USD?: string;
   ALPHA_PILOT_MODE?: string;
   VERIFIED_PRODUCT_LEDGER?: VerifiedProductLedgerNamespaceLike;
@@ -2934,15 +2935,17 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (timestamp !== undefined && (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp < 0)) return jsonResponse({ error: 'Invalid primary timestamp' }, 400);
       const scoopEventId = typeof record.event_id === 'string' ? record.event_id.slice(0, 120) : '';
       const scoopInstallId = request.headers.get('x-scoop-install-id') ?? '';
-      if (scoopEventId && scoopInstallId && env.ALPHA_PILOT_MODE === 'true') {
+      if (scoopInstallId) {
+        const budgetEventId = scoopEventId || crypto.randomUUID();
+        const pilot = env.ALPHA_PILOT_MODE === 'true';
         const quota = await startAlphaScoop(env, {
-          installId: scoopInstallId, eventId: scoopEventId, day: new Date().toISOString().slice(0, 10),
-          limit: Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3,
+          installId: scoopInstallId, eventId: budgetEventId, day: new Date().toISOString().slice(0, 10),
+          limit: pilot ? (Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3) : 100000,
           maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.05,
-          budgetUsd: Number(env.ALPHA_PILOT_BUDGET_USD ?? '') || 0.5,
+          budgetUsd: Number(env.GLOBAL_INFERENCE_BUDGET_USD ?? '') || 0.5,
         });
         if (!quota.allowed) {
-          return jsonResponse({ error: 'Scoop alpha limit reached', reason: quota.reason ?? 'ALPHA_LIMIT', failure_state: 'ALPHA_LIMIT', retryable: false, remaining: quota.remaining, budget_remaining: quota.budget_remaining }, 429);
+          return jsonResponse({ error: 'Scoop inference budget unavailable', reason: quota.reason ?? 'GLOBAL_INFERENCE_BUDGET', failure_state: 'BUDGET_UNAVAILABLE', retryable: false, remaining: quota.remaining, budget_remaining: quota.budget_remaining }, 429);
         }
       }
       let nearby;
@@ -3330,6 +3333,18 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const description = normalizeObjectDescription(record.description);
       const context = normalizeContext(record.context);
       const contentRef = context?.content_ref ?? null;
+      if (installId) {
+        const budgetEventId = alphaTelemetry?.event_id || crypto.randomUUID();
+        const balance = await startAlphaScoop(env, {
+          installId, eventId: budgetEventId, day: new Date().toISOString().slice(0, 10),
+          limit: env.ALPHA_PILOT_MODE === 'true' ? (Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3) : 100000,
+          maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.05,
+          budgetUsd: Number(env.GLOBAL_INFERENCE_BUDGET_USD ?? '') || 0.5,
+        });
+        if (!balance.allowed) {
+          return jsonResponse({ error: 'Scoop inference budget unavailable', reason: balance.reason ?? 'GLOBAL_INFERENCE_BUDGET', failure_state: 'BUDGET_UNAVAILABLE', retryable: false, budget_remaining: balance.budget_remaining }, 429);
+        }
+      }
 
       // Route once, before canonical-memory lookup, then reuse the same Jev
       // decision for commerce and verification. Jev chooses retrieval paths;
@@ -3809,7 +3824,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const started = Date.now();
       const markingVerifyV1 = record.benchmark_marking_verify_v1 === true;
       const resolved = await resolveProducts(routedProviders, routedQueries, fallbackDescription, env, context, sourceImage, compareCandidateImages, routing, markingVerifyV1, ledger);
-      if (alphaTelemetry?.event_id && installId && env.ALPHA_PILOT_MODE === 'true') {
+      if (alphaTelemetry?.event_id && installId) {
         const actualCost = Math.max(0.005,
           Number(resolved.cost_usage.verification_usage.cost_usd ?? 0)
           + Number((description.provider_usage as { cost_usd?: number } | undefined)?.cost_usd ?? 0));
