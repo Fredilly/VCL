@@ -1,7 +1,27 @@
 # Scoop roadmap v2 (draft PR — evidence-gated)
 
-Status: revised after conditional approval. Architecture and Golden gates are
-unchanged. Milestones are gates, not dates.
+Status: execution source of truth. Architecture and Golden gates are unchanged.
+Milestones are evidence gates, not dates. Update this file when a gate passes or
+evidence changes a decision.
+
+## 0. Current execution strategy (2026-12)
+
+**Cloudflare-first, commodity-first, zero additional spend.**
+
+- The included Workers AI allocation (10,000 neurons/day) and the existing $5
+  Cloudflare subscription are the inference budget. No new paid capacity.
+- OpenRouter is **optional infrastructure**, retained only for cases where a
+  measured Cloudflare commodity model is not good enough. No further purchases.
+- Models are selected **per Voltron component** — localization, OCR, attribute
+  extraction, candidate verification, evidence extraction — not as one
+  replacement for a whole provider. A cheap model may earn one role and not
+  another.
+- Measured ranking uses accuracy per component, latency, neurons per useful
+  decision and failure rate. Unmeasured models are not promoted.
+- Golden regression, zero false EXACT, the three-layer memory requirements and
+  D-018 remain in force. Thresholds are never lowered to accommodate a model.
+- Commercial validation (creators, brands, sponsors) continues in parallel; no
+  dashboards, billing or integrations before a paid pilot.
 
 ## 1. Product and architecture
 
@@ -77,42 +97,41 @@ Reported from recorded traffic, not estimates:
 A response cache moves the first number and hides the second. That is why it is
 rejected.
 
-## 4. Model policy — 2.5 as commodity candidate, gated
+## 4. Model policy — component-wise, commodity-first
 
-`google/gemini-2.5-flash-lite` is the intended commodity model. It does **not**
-become the default until a frozen benchmark says it can carry the product:
+There is no single production model decision. Each component earns its model
+from the benchmark leaderboard; the current validated production model remains
+the reference baseline until a component-specific gate passes.
 
-- run the same 15–20 frozen frames (Bagholic plus at least one other brand) on
-  3.5 Flash-Lite and 2.5 Flash-Lite;
-- compare correct-product recall, correct-family rate, empty-panel rate and
-  false EXACT;
-- **promotion gate:** recall non-inferior within 3 points, zero false EXACT,
-  Golden suite green, blended cost per useful Scoop lower;
-- if it fails, the **current validated production model stays the baseline**.
-  There is no production cheaper pass, not even for memory-resolved crops; a
-  cheaper pass for a narrower role needs its own role-specific benchmark before
-  it is enabled.
-
-No threshold is lowered to make 2.5 pass. Model choice is deployment config, not
-a matching change.
+- **Candidate verification** is the first priority: a model does not need to name
+  a CarryAll, only to separate it from a Neverfull using reference images.
+- **Localization**, **OCR** and **attribute extraction** are evaluated separately
+  on identical crops and prompts.
+- A cheaper model is promoted for a component only when its accuracy is
+  non-inferior within 3 points, false EXACT stays zero, the Golden suite is green
+  and neurons per useful decision are lower.
+- If a model fails, the reference model stays for that component. No cheaper
+  production pass without its own role benchmark.
+- OpenRouter may be retained for difficult cases but is not foundational and is
+  not purchased further.
 
 ## 4a. Testing profiles (isolation from production)
 
 - **MOCK** — recorded comparisons and fixtures, zero inference. Default for
   engineering, UI, error handling and regression tests.
-- **CHEAP** — live integration only: Cloudflare included capacity first, then
-  Gemini 2.5 Flash-Lite, Qwen Flash and GPT-5 Nano. Never a promotion source.
+- **CHEAP** — live integration on Cloudflare included capacity first, then the
+  cheapest hosted vision models (Gemini 2.5 Flash-Lite, Qwen Flash, GPT-5 Nano).
+  Never a promotion source.
 - **REFERENCE** — the validated production model; required for Golden and any
   recognition-quality promotion.
 
 Profiles live in `tools/test-profiles.mjs` and are selected by
 `SCOOP_TEST_PROFILE`; they never write wrangler vars or change the deployed model.
-The Cloudflare candidate fails closed unless the owner confirms included capacity
-and remaining neurons: the binding does not expose quota, so an assumption would
-risk a charge.
-Cheap models stay experimental until a role-specific benchmark passes on identical
-crops, candidate images and prompts, with recall, false EXACT, JSON reliability,
-latency and actual cost recorded.
+Cloudflare calls are allowed only through the neuron ledger and fail closed when
+the reservation cannot be made. Cheap models stay experimental until a
+component-specific benchmark passes on identical crops, candidate images and
+prompts, recording recall, false EXACT, JSON reliability, latency and actual
+neurons.
 
 Golden fixture availability is a preflight (`tools/golden-fixtures.mjs`): missing
 frames fail before any provider call and are never silently skipped.
@@ -124,6 +143,57 @@ admission rules without any caller. `VERIFIED_PRODUCT_MEMORY` is off by default.
 Deterministic tests cover a false match, contradictory evidence, roster revision,
 correction revocation, unseen selections and stale offers (offers are never served
 from memory). No production path reads this module yet.
+
+## 4c. Implemented benchmark and budget infrastructure (frozen)
+
+- **Neuron ledger** — account-wide daily accounting at 9,500/10,000 in the
+  existing `VERIFIED_PRODUCT_LEDGER`; UTC reset, in-flight reservations,
+  commit/release. No new Durable Object, alarm or paid service.
+- **Protected inference paths** — production Qwen vision and Jev native Workers AI
+  calls both go through `createBudgetedAiBinding`; a regression test fails if a
+  raw `env.AI` construction reappears.
+- **Reservations** — 500 neurons for measured chat models (token-bound, not
+  observed usage), 1,500 for unmeasured Moondream/Llama. Missing usage or a
+  timeout commits the full reservation.
+- **Daily runner** — `tools/cloudflare-daily-bench.mjs`, 00:10 UTC, atomic lock,
+  three-attempt failure cap, resumable across days, stops before an unaffordable
+  reservation.
+- **Leaderboard** — `docs/learning/cloudflare-leaderboard.md` and
+  `tests/benchmark/cloudflare-components/leaderboard.json`, by model and task:
+  accuracy, useful decisions, neurons per useful decision, latency, failure rate.
+- **Fixtures** — CarryAll and a different bag, five cases (attributes, OCR,
+  localization, same-pair, different-pair verification).
+
+This infrastructure is frozen: change it only when a real failure is observed, not
+to add features. Focus shifts to recognition results.
+
+## 4d. Completed since v2
+
+- Truncation ceiling raised; 56 truncated batches per session → 0 on post-fix frames.
+- Provider failures distinguished: PROVIDER_BLOCKED / PARTIAL_FAILURE / NO_MATCH;
+  no empty 200 disguises a blocked verifier.
+- Gemini verifier fallback added; OpenRouter remains the reference path.
+- Verified product memory contracts + deterministic tests, disabled.
+- Golden fixture preflight, manifest and local capture utility.
+- Testing profiles, fail-closed Cloudflare capacity guard.
+- Workers AI neuron ledger, budgeted production paths, daily runner and leaderboard.
+
+## 4e. Current blockers and open evidence
+
+- **Reference-quality path:** the OpenRouter key's spending limit is exhausted
+  (26/26, remaining 0). That is an account-access blocker, not a code defect.
+  Gemini fallback works mechanically but scores 0.60–0.78 versus 0.95–0.99, so it
+  is not promoted.
+- **Golden frames:** five required frames are absent. A signed-in-Chrome CDP
+  capture utility exists; running it needs the founder's browser session.
+- **Cloudflare evidence:** Qwen sees images and costs ~32 neurons but called a
+  CarryAll a Neverfull. Gemma ignored the first image payload (schema corrected,
+  not re-run), Moondream returned `{}` with the wrong field (corrected to
+  `task=query`, not re-run), Llama needs the licence `agree` call. No Cloudflare
+  model is promoted.
+- **Memory:** contracts and deterministic tests exist behind a disabled flag; no
+  production activation until the reliability gate passes on reference-quality
+  evidence.
 
 ## 5. Roster intake across brands and categories
 
@@ -209,9 +279,12 @@ no-match rate (separate from useful results), storage and revocation count.
 Pass: ≥80% hit on a warm video, blended cost <$0.01, zero false EXACT in sample,
 revocation works on a roster edit.
 
-**Gate 2 — model benchmark**
-2.5 vs 3.5 on frozen frames across two brands. Pass: recall within 3 points,
-zero false EXACT, Golden green, lower blended cost.
+**Gate 2 — component model benchmark**
+Per component (localization, OCR, attributes, candidate verification), compare
+Cloudflare commodity candidates against the reference on identical crops,
+candidate images and prompts. Pass for a component: accuracy within 3 points,
+zero false EXACT, Golden green, lower neurons per useful decision. Promotion is
+per component, not per provider.
 
 **Gate 3 — intake generalises**
 3 brands, 2 categories, 2 input shapes. Pass: no manual SKU entry, reviewer
@@ -257,17 +330,17 @@ Cloudflare spend stays within the existing **$5** policy and the mandatory
 background polling, unbounded retries, paid experiments or new paid services;
 overage limits stay at $0.01 unless the owner approves; learning-blob write
 allowances and bounded-scan rules are unchanged. Memory uses
-`VERIFIED_PRODUCT_LEDGER`; model choice uses the existing OpenRouter/Gemini
-path; every experiment is capped and recorded.
+`VERIFIED_PRODUCT_LEDGER`; Workers AI inference uses the neuron ledger; every
+experiment is capped and recorded. OpenRouter is optional and not purchased.
 
 ## 11. Immediate next actions
 
-1. Fix truncation, image-budget and 403 reliability; report empty-panel rate.
-   Reliability lands first or in parallel with memory.
-2. Implement the three-layer memory in the existing ledger and instrument §3;
-   store only verified, non-contradictory evidence, with revocation and safe miss.
-3. Run the 2.5 benchmark at Gate 2; if it fails, keep the validated production
-   baseline and run no cheaper production pass.
-4. Extend roster intake to the Gate 3 matrix (3 brands, 2 categories).
-5. Run ICP tests in parallel; no dashboards or integrations until a paid pilot.
-6. Keep the consumer alpha free and capped; keep pricing copy ready.
+1. After the UTC reset, run the daily benchmark: candidate verification first,
+   then attributes/OCR/localization, cheapest model first.
+2. Validate Gemma, Moondream and Llama schemas on one bounded call each; record
+   failures and do not repeat them more than three times.
+3. Build the leaderboard until at least one Cloudflare model has a measured role;
+   promote per component only through Gate 2.
+4. Expand fixtures beyond handbags once the initial component tests pass.
+5. Keep commercial validation parallel: ICP interviews/audits, no build.
+6. Keep memory disabled until reliability passes on reference-quality evidence.
