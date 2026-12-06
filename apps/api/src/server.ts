@@ -30,7 +30,7 @@ import { applyFeedbackPenalties, fetchDecisionRecords, evidenceFingerprint, feed
 export { FeedbackLedger } from './feedback-ledger.js';
 import { persistAlphaLearning } from './alpha-learning.js';
 import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerceClick, verifyAttributionToken } from './commerce-attribution.js';
-import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
+import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, finishAlphaScoop, startAlphaScoop, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
 import { advancingRosterFamiliesCapped, interleaveFamilyRepresentatives, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
@@ -120,6 +120,9 @@ export interface Env {
   ALPHA_INVITE_REQUIRED?: string;
   ALPHA_INVITE_SECRET?: string;
   ALPHA_ACCESS_LEDGER?: AlphaAccessNamespaceLike;
+  ALPHA_DAILY_SCOOP_LIMIT?: string;
+  ALPHA_PILOT_BUDGET_USD?: string;
+  ALPHA_MAX_SCOOP_COST_USD?: string;
   VERIFIED_PRODUCT_LEDGER?: VerifiedProductLedgerNamespaceLike;
   AUTONOMOUS_LOOP_MAX_EXPERIMENT_USD?: string;
   AUTONOMOUS_LOOP_DAILY_BUDGET_USD?: string;
@@ -2893,6 +2896,19 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         : undefined;
       const timestamp = record.timestamp;
       if (timestamp !== undefined && (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp < 0)) return jsonResponse({ error: 'Invalid primary timestamp' }, 400);
+      const scoopEventId = typeof record.event_id === 'string' ? record.event_id.slice(0, 120) : '';
+      const scoopInstallId = request.headers.get('x-scoop-install-id') ?? '';
+      if (scoopEventId && scoopInstallId) {
+        const quota = await startAlphaScoop(env, {
+          installId: scoopInstallId, eventId: scoopEventId, day: new Date().toISOString().slice(0, 10),
+          limit: Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3,
+          maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.05,
+          budgetUsd: Number(env.ALPHA_PILOT_BUDGET_USD ?? '') || 0.5,
+        });
+        if (!quota.allowed) {
+          return jsonResponse({ error: 'Scoop alpha limit reached', reason: quota.reason ?? 'ALPHA_LIMIT', failure_state: 'ALPHA_LIMIT', retryable: false, remaining: quota.remaining, budget_remaining: quota.budget_remaining }, 429);
+        }
+      }
       let nearby;
       let primary;
       if (record.nearby_frames !== undefined) {
@@ -3757,6 +3773,14 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const started = Date.now();
       const markingVerifyV1 = record.benchmark_marking_verify_v1 === true;
       const resolved = await resolveProducts(routedProviders, routedQueries, fallbackDescription, env, context, sourceImage, compareCandidateImages, routing, markingVerifyV1, ledger);
+      if (alphaTelemetry?.event_id && installId) {
+        const actualCost = Math.max(0.005,
+          Number(resolved.cost_usage.verification_usage.cost_usd ?? 0)
+          + Number((description.provider_usage as { cost_usd?: number } | undefined)?.cost_usd ?? 0));
+        await finishAlphaScoop(env, {
+          installId, eventId: alphaTelemetry.event_id, day: new Date().toISOString().slice(0, 10), actualCostUsd: actualCost,
+        }).catch(() => false);
+      }
       if (sameVideoVisualCheck.usage) {
         const usage = resolved.cost_usage.verification_usage;
         usage.requests += sameVideoVisualCheck.usage.requests ?? 0;

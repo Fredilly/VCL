@@ -153,7 +153,7 @@ export default defineBackground(() => {
     const requestId = message.requestId;
     const endpoint = isLocate ? 'locate-selection' : isVision ? 'analyze-selection' : isAttribution ? 'commerce-click' : isFeedback ? 'feedback' : 'resolve-products';
     const body = isVision
-      ? { dataUrl: message.dataUrl, focusDataUrl: message.focusDataUrl, timestamp: message.timestamp, nearby_frames: message.nearby_frames, primary_description: message.primary_description,
+      ? { event_id: message.event_id, dataUrl: message.dataUrl, focusDataUrl: message.focusDataUrl, timestamp: message.timestamp, nearby_frames: message.nearby_frames, primary_description: message.primary_description,
         point: message.point }
       : isAttribution
         ? { attribution_token: message.attribution_token }

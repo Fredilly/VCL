@@ -138,6 +138,23 @@ export async function authorizeAlphaRequest(env: AlphaAccessEnv, request: Reques
   return Boolean(result?.authorized);
 }
 
+export async function startAlphaScoop(env: AlphaAccessEnv, input: { installId: string; eventId: string; day: string; limit?: number; maxCostUsd?: number; budgetUsd?: number }): Promise<{ allowed: boolean; reason?: string; remaining?: number; budget_remaining?: number }> {
+  if (!env.ALPHA_ACCESS_LEDGER) return { allowed: true };
+  const result = await ledgerPost<{ allowed: boolean; reason?: string; remaining?: number; budget_remaining?: number }>(env, '/scoop/start', {
+    install_id: input.installId, event_id: input.eventId, day: input.day,
+    limit: input.limit ?? 3, max_cost_usd: input.maxCostUsd ?? 0.05, budget_usd: input.budgetUsd ?? 0.5,
+  });
+  return result ?? { allowed: false, reason: 'alpha_ledger_unavailable' };
+}
+
+export async function finishAlphaScoop(env: AlphaAccessEnv, input: { installId: string; eventId: string; day: string; actualCostUsd: number }): Promise<boolean> {
+  if (!env.ALPHA_ACCESS_LEDGER) return true;
+  const result = await ledgerPost<{ accepted: boolean }>(env, '/scoop/finish', {
+    install_id: input.installId, event_id: input.eventId, day: input.day, actual_cost_usd: input.actualCostUsd,
+  });
+  return Boolean(result?.accepted);
+}
+
 export class AlphaAccessLedger {
   private readonly sql: { exec(query: string, ...bindings: unknown[]): Iterable<Record<string, unknown>> & { toArray?: () => Record<string, unknown>[] } };
 
@@ -152,6 +169,21 @@ export class AlphaAccessLedger {
         PRIMARY KEY (invite_id, install_id)
       );
       CREATE INDEX IF NOT EXISTS idx_alpha_invite ON alpha_install(invite_id);
+      CREATE TABLE IF NOT EXISTS alpha_scoop (
+        event_id TEXT PRIMARY KEY,
+        install_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        reserved_usd REAL NOT NULL,
+        actual_usd REAL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_alpha_scoop_day ON alpha_scoop(install_id, day);
+      CREATE TABLE IF NOT EXISTS alpha_budget (
+        day TEXT PRIMARY KEY,
+        reserved_usd REAL NOT NULL,
+        spent_usd REAL NOT NULL
+      );
     `);
   }
 
@@ -164,8 +196,39 @@ export class AlphaAccessLedger {
     if (request.method !== 'POST') return Response.json({ error: 'Not found' }, { status: 404 });
     const path = new URL(request.url).pathname;
     const body = await request.json() as Record<string, unknown>;
-    const inviteId = typeof body.invite_id === 'string' ? body.invite_id.slice(0, 80) : '';
     const installId = typeof body.install_id === 'string' ? body.install_id : '';
+    if (path === '/scoop/start' || path === '/scoop/finish') {
+      if (!/^[a-f0-9-]{36}$/i.test(installId)) return Response.json({ allowed: false, reason: 'invalid_install' }, { status: 400 });
+      const eventId = typeof body.event_id === 'string' ? body.event_id.slice(0, 120) : '';
+      const day = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : '';
+      if (!eventId || !day) return Response.json({ allowed: false, reason: 'invalid_request' }, { status: 400 });
+      if (path === '/scoop/start') {
+        const limit = Math.max(1, Math.min(20, Number(body.limit) || 3));
+        const maxCost = Math.max(0, Math.min(1, Number(body.max_cost_usd) || 0.05));
+        const existing = this.rows('SELECT status FROM alpha_scoop WHERE event_id = ? LIMIT 1', eventId)[0];
+        if (existing) return Response.json({ allowed: true, duplicate: true });
+        const used = Number(this.rows('SELECT COUNT(*) AS count FROM alpha_scoop WHERE install_id = ? AND day = ?', installId, day)[0]?.count ?? 0);
+        if (used >= limit) return Response.json({ allowed: false, reason: 'daily_scoop_limit', remaining: 0 });
+        const budget = this.rows('SELECT reserved_usd, spent_usd FROM alpha_budget WHERE day = ? LIMIT 1', day)[0];
+        const reserved = Number(budget?.reserved_usd ?? 0);
+        const spent = Number(budget?.spent_usd ?? 0);
+        const budgetLimit = Math.max(0, Math.min(100, Number(body.budget_usd) || 0.5));
+        if (spent + reserved + maxCost > budgetLimit) return Response.json({ allowed: false, reason: 'pilot_budget_exhausted', remaining: Math.max(0, budgetLimit - spent - reserved) });
+        this.sql.exec('INSERT INTO alpha_scoop (event_id, install_id, day, reserved_usd, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', eventId, installId, day, maxCost, 'reserved', new Date().toISOString());
+        if (budget) this.sql.exec('UPDATE alpha_budget SET reserved_usd = reserved_usd + ? WHERE day = ?', maxCost, day);
+        else this.sql.exec('INSERT INTO alpha_budget (day, reserved_usd, spent_usd) VALUES (?, ?, 0)', day, maxCost);
+        return Response.json({ allowed: true, remaining: Math.max(0, limit - used - 1), budget_remaining: Math.max(0, budgetLimit - spent - reserved - maxCost) });
+      }
+      const row = this.rows('SELECT reserved_usd, actual_usd, status FROM alpha_scoop WHERE event_id = ? AND install_id = ? LIMIT 1', eventId, installId)[0];
+      if (!row) return Response.json({ accepted: false, reason: 'unknown_scoop' });
+      if (row.status === 'done') return Response.json({ accepted: true, duplicate: true });
+      const reservedCost = Number(row.reserved_usd ?? 0);
+      const actual = Math.max(0, Math.min(reservedCost, Number(body.actual_cost_usd) || 0));
+      this.sql.exec('UPDATE alpha_scoop SET actual_usd = ?, status = ? WHERE event_id = ?', actual, 'done', eventId);
+      this.sql.exec('UPDATE alpha_budget SET reserved_usd = MAX(0, reserved_usd - ?), spent_usd = spent_usd + ? WHERE day = ?', reservedCost, actual, day);
+      return Response.json({ accepted: true, actual_cost_usd: actual });
+    }
+    const inviteId = typeof body.invite_id === 'string' ? body.invite_id.slice(0, 80) : '';
     const expiresAt = Number(body.expires_at);
     if (!inviteId || !/^[a-f0-9-]{36}$/i.test(installId) || !Number.isFinite(expiresAt)) {
       return Response.json({ accepted: false, authorized: false }, { status: 400 });
