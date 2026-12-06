@@ -2954,7 +2954,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         const quota = await startAlphaScoop(env, {
           installId: scoopInstallId, eventId: budgetEventId, day: new Date().toISOString().slice(0, 10),
           limit: pilot ? (Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3) : 100000,
-          maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.05,
+          maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.12,
           budgetUsd: Number(env.GLOBAL_INFERENCE_BUDGET_USD ?? '') || 0.5,
         });
         if (!quota.allowed) {
@@ -3355,7 +3355,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         const balance = await startAlphaScoop(env, {
           installId, eventId: budgetEventId, day: new Date().toISOString().slice(0, 10),
           limit: env.ALPHA_PILOT_MODE === 'true' ? (Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3) : 100000,
-          maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.05,
+          maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.12,
           budgetUsd: Number(env.GLOBAL_INFERENCE_BUDGET_USD ?? '') || 0.5,
         });
         if (!balance.allowed) {

@@ -74,3 +74,14 @@ test('committing actual cost releases the unused reservation conservatively', as
   for (let i = 2; i <= 12; i++) if ((await start(env, `event-${i}`, '2026-12-06')).allowed) allowed++;
   assert.equal(allowed, 9);
 });
+
+test('a 12-cent worst-case reservation covers the measured maximum and bounds $0.50', async () => {
+  const env = envWith(makeDb());
+  for (let i = 1; i <= 4; i++) assert.equal((await mod.startAlphaScoop(env, {
+    installId: '11111111-1111-4111-8111-111111111111', eventId: `big-${i}`, day: '2026-12-06', limit: 100, maxCostUsd: 0.12, budgetUsd: 0.5,
+  })).allowed, true);
+  const denied = await mod.startAlphaScoop(env, {
+    installId: '11111111-1111-4111-8111-111111111111', eventId: 'big-5', day: '2026-12-06', limit: 100, maxCostUsd: 0.12, budgetUsd: 0.5,
+  });
+  assert.equal(denied.allowed, false);
+});
