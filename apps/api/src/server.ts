@@ -2543,14 +2543,20 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         ? { query: 'query', image: body.image, question: prompt, reasoning: false, max_tokens: 256 }
         : body.model === '@cf/meta/llama-3.2-11b-vision-instruct'
           ? { prompt, image: Array.from(Uint8Array.from(atob(body.image.split(',')[1]), (c) => c.charCodeAt(0))), max_tokens: 256 }
-          : { messages: [{ role: 'user', content: prompt }], image: body.image, max_tokens: 256, chat_template_kwargs: { enable_thinking: false } };
+          : { messages: [{ role: 'user', content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: body.image } },
+          ] }], max_tokens: 256, chat_template_kwargs: { enable_thinking: false } };
       output = await (env.AI as unknown as { run(model: string, input: unknown, options?: unknown): Promise<unknown> })
         .run(body.model, input, { rejectIfBusy: true });
     } catch (error) {
       failure = (error instanceof Error ? error.message : String(error)).slice(0, 300);
     }
-    // Commit the whole reservation whether or not a usage report exists.
-    await verifiedLedgerRequest(env, '/neuron/commit', { day: reservation.day, reserved: 1500, actual: 1500 }).catch(() => null);
+    // Reconcile only when the provider reports neurons; otherwise commit the whole
+    // reservation. A timeout or missing usage is never treated as free.
+    const reported = Number((output as { usage?: { neurons?: number } } | null)?.usage?.neurons);
+    const actual = Number.isFinite(reported) && reported >= 0 ? Math.min(1500, Math.ceil(reported)) : 1500;
+    await verifiedLedgerRequest(env, '/neuron/commit', { day: reservation.day, reserved: 1500, actual }).catch(() => null);
     const shaped = output as { response?: string; result?: { response?: string }; choices?: Array<{ message?: { content?: string } }>; usage?: unknown } | null;
     const text = typeof output === 'string' ? output
       : shaped?.response ?? shaped?.result?.response ?? shaped?.choices?.[0]?.message?.content ?? null;
@@ -2558,7 +2564,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       failure, text: typeof text === 'string' ? text.slice(0, 2000) : null,
       usage: shaped?.usage ?? null,
       outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
-      reserved_neurons: 1500, day: reservation.day });
+      reserved_neurons: 1500, committed_neurons: actual, day: reservation.day });
   }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
