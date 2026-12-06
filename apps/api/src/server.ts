@@ -2559,12 +2559,19 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     await verifiedLedgerRequest(env, '/neuron/commit', { day: reservation.day, reserved: 1500, actual }).catch(() => null);
     const shaped = output as { response?: string; result?: { response?: string }; choices?: Array<{ message?: { content?: string } }>; usage?: unknown } | null;
     const text = typeof output === 'string' ? output
-      : shaped?.response ?? shaped?.result?.response ?? shaped?.choices?.[0]?.message?.content ?? null;
+      : shaped?.response ?? (shaped as { answer?: string } | null)?.answer
+        ?? (shaped?.result as { answer?: string } | undefined)?.answer
+        ?? shaped?.result?.response ?? shaped?.choices?.[0]?.message?.content ?? null;
     return jsonResponse({ model: body.model, task: body.task ?? null, latency_ms: Date.now() - started,
       failure, text: typeof text === 'string' ? text.slice(0, 2000) : null,
       usage: shaped?.usage ?? null,
       outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
+<<<<<<< Updated upstream
       reserved_neurons: 1500, committed_neurons: actual, day: reservation.day });
+=======
+      raw: output && typeof output === 'object' ? JSON.stringify(output).slice(0, 2000) : null,
+      reserved_neurons: 1500, day: reservation.day });
+>>>>>>> Stashed changes
   }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
