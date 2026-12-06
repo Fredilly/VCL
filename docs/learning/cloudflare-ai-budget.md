@@ -63,3 +63,21 @@ The account-wide guard is therefore the Neuron ledger in the existing `VERIFIED_
 ## Bounded probe
 
 `POST /admin/ai-bench` (diag token) accepts only the four allowlisted ids, a data-URL image under 700k chars, and a 2k prompt. It reserves 1,500 neurons, calls once with `rejectIfBusy`, and commits the reservation whether or not usage is reported. `GET /admin/ai-budget` reports remaining target capacity.
+
+## First probe results (2026-12-06)
+
+- Qwen 3.8 27B with an OpenAI-style image part: **works**. 164 prompt / 87 completion
+  tokens, 32.0 neurons, 34.3 s, returned `tote_bag / Louis Vuitton / Neverfull /
+  brown / canvas`. The crop is a CarryAll; model identity is wrong, so it is not a
+  drop-in for the reference verifier on this sample.
+- Gemma 4: the first probe sent the image as a sibling field and the model ignored
+  it (64 prompt tokens, asked for an image). Schema fixed afterwards; not re-run.
+- Moondream 3.1: returned an empty payload with the `query` schema; schema still
+  needs the documented `image` + `question` shape verified against a raw response.
+- Llama 3.2 11B Vision: refused with 5016 until the licence prompt `agree` is sent.
+
+Reservations are 1,500 neurons per call. The first four probes committed the full
+reservation before reconciliation existed, so the ledger reports 7,500 used while
+reported usage was 15.9 / 1.2 / unknown / 0. Reconciliation now commits
+`usage.neurons` when reported; the inflated balance clears at the UTC reset.
+Remaining capacity today is not enough for another full matrix.
