@@ -46,6 +46,7 @@ import { fetchPartnerCatalogMetadata } from './partner-catalog.js';
 import { fetchCatalogImage } from './candidate-images.js';
 import { preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
 import { verifiedLedgerRequest } from './verified-product-ledger.js';
+import { createBudgetedAiBinding, ledgerBudgetHooks, reservationFor } from './ai-budget.js';
 import { rosterFallbackDescription, rosterFallbackRetrievalDescription, rosterVerifierDescription } from './roster-fallback.js';
 import { scopedPartnerRosterCandidates, supersededProductIds, verifiedRosterCanonicalRowsForContent, withoutSuperseded } from './partner-roster.js';
 import { isVideoLocalIdentity } from './canonical-product-memory.js';
@@ -2527,25 +2528,27 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
       return jsonResponse({ error: 'Unauthorized' }, 401);
     }
-    const body = await request.json().catch(() => null) as { model?: string; task?: string; image?: string; prompt?: string } | null;
+    const body = await request.json().catch(() => null) as { model?: string; task?: string; image?: string; image2?: string; prompt?: string } | null;
     const models = ['@cf/qwen/qwen3.8-27b', '@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.2-11b-vision-instruct', '@cf/moondream/moondream3.1-9B-A2B'];
     if (!body || !body.model || !models.includes(body.model)) return jsonResponse({ error: 'Unknown model' }, 400);
-    if (!body.image || !/^data:image\/(jpeg|png|webp);base64,/.test(body.image) || body.image.length > 700_000) {
+    const validImage = (value: unknown) => typeof value === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(value) && value.length <= 700_000;
+    if (!validImage(body.image) || (body.image2 !== undefined && !validImage(body.image2))) {
       return jsonResponse({ error: 'image data URL required (under 700k chars)' }, 400);
     }
     const prompt = String(body.prompt ?? '').slice(0, 2000) || 'Describe this product crop as JSON: category, subcategory, brand, model, color, material, visible_text, confidence.';
-    const reservation = await verifiedLedgerRequest<{ ok: boolean; day: string; reserved: number; remaining: number; reason?: string }>(env, '/neuron/reserve', { neurons: 500 });
+    const reservation = await verifiedLedgerRequest<{ ok: boolean; day: string; reserved: number; remaining: number; reason?: string }>(env, '/neuron/reserve', { neurons: reservationFor(body.model) });
     if (!reservation?.ok) return jsonResponse({ error: 'Neuron budget exhausted', ...reservation }, 429);
     const started = Date.now();
     let output: unknown = null; let failure: string | null = null;
     try {
       const input = body.model === '@cf/moondream/moondream3.1-9B-A2B'
-        ? { task: 'query', image: body.image, question: prompt, reasoning: false, max_tokens: 256 }
+        ? { task: 'query', image: body.image!, question: prompt, reasoning: false, max_tokens: 256 }
         : body.model === '@cf/meta/llama-3.2-11b-vision-instruct'
-          ? { prompt, image: Array.from(Uint8Array.from(atob(body.image.split(',')[1]), (c) => c.charCodeAt(0))), max_tokens: 256 }
+          ? { prompt, image: Array.from(Uint8Array.from(atob(body.image!.split(',')[1]), (c) => c.charCodeAt(0))), max_tokens: 256 }
           : { messages: [{ role: 'user', content: [
             { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: body.image } },
+            { type: 'image_url', image_url: { url: body.image! } },
+            ...(body.image2 ? [{ type: 'image_url', image_url: { url: body.image2 } }] : []),
           ] }], max_tokens: 256, chat_template_kwargs: { enable_thinking: false } };
       output = await (env.AI as unknown as { run(model: string, input: unknown, options?: unknown): Promise<unknown> })
         .run(body.model, input, { rejectIfBusy: true });
@@ -2555,7 +2558,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     // Reconcile only when the provider reports neurons; otherwise commit the whole
     // reservation. A timeout or missing usage is never treated as free.
     const reported = Number((output as { usage?: { neurons?: number } } | null)?.usage?.neurons);
-    const actual = Number.isFinite(reported) && reported >= 0 ? Math.min(500, Math.ceil(reported)) : 500;
+    const actual = Number.isFinite(reported) && reported >= 0 ? Math.min(reservationFor(body.model), Math.ceil(reported)) : reservationFor(body.model);
     await verifiedLedgerRequest(env, '/neuron/commit', { day: reservation.day, reserved: 1500, actual }).catch(() => null);
     const shaped = output as { response?: string; result?: { response?: string }; choices?: Array<{ message?: { content?: string } }>; usage?: unknown } | null;
     const text = typeof output === 'string' ? output
@@ -2567,7 +2570,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       usage: shaped?.usage ?? null,
       outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
       raw: output && typeof output === 'object' ? JSON.stringify(output).slice(0, 2000) : null,
-      reserved_neurons: 500, committed_neurons: actual, day: reservation.day });
+      reserved_neurons: reservationFor(body.model), committed_neurons: actual, day: reservation.day });
   }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
@@ -2916,7 +2919,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const groq36 = env.GROQ_API_KEY ? { name: 'groq-3.6' as const, provider: new GroqVisionProvider(env.GROQ_API_KEY, 'qwen/qwen3.6-27b', gatewayEnabled ? {
         accountId: env.CLOUDFLARE_ACCOUNT_ID!, gatewayId: 'scoop', provider: 'groq', gatewayAuthToken: env.CLOUDFLARE_AI_GATEWAY_RUN_TOKEN,
       } : undefined) } : null;
-      const cloudflare = env.AI ? { name: 'cloudflare' as const, provider: new CloudflareVisionProvider(env.AI) } : null;
+      const cloudflare = env.AI ? { name: 'cloudflare' as const, provider: new CloudflareVisionProvider(createBudgetedAiBinding(env.AI, ledgerBudgetHooks(env))) } : null;
       const preferred: Array<NamedVisionProvider | null> = env.VISION_PROVIDER === 'openrouter'
         ? [openrouter, gemini, cloudflare, groq38, groq36]
         : env.VISION_PROVIDER === 'cloudflare'
