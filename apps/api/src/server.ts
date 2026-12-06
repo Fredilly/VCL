@@ -2533,9 +2533,6 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         let attributed = 0;
         for (const row of decisions) {
           const state = String(row.state ?? 'UNKNOWN'); stateCounts[state] = (stateCounts[state] ?? 0) + 1; byState[state] = (byState[state] ?? 0) + 1;
-          if (typeof row.install_hash === 'string' && row.install_hash) {
-            installs.set(row.install_hash, (installs.get(row.install_hash) ?? 0) + 1); attributed++;
-          }
           const ref = String(row.content_ref ?? 'unknown'); byContent[ref] = (byContent[ref] ?? 0) + 1;
           cost += Number(row.verification_cost_usd ?? 0) || 0;
           latency += Number(row.latency_ms ?? 0) || 0;
@@ -2547,6 +2544,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             const decision = JSON.parse(String(row.decision_json ?? '{}')) as Record<string, unknown>;
             const reason = String(decision.reason ?? 'unknown'); byFailure[reason] = (byFailure[reason] ?? 0) + 1;
             compared += Number(decision.compared ?? 0) || 0;
+            const installHash = typeof decision.install_hash === 'string' ? decision.install_hash : '';
+            if (installHash) { installs.set(installHash, (installs.get(installHash) ?? 0) + 1); attributed++; }
           } catch { byFailure.unparseable = (byFailure.unparseable ?? 0) + 1; }
         }
         return jsonResponse({

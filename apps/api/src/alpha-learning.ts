@@ -83,8 +83,12 @@ export async function persistAlphaLearning(input: {
       verification_cost_usd: Math.max(0, Number(usage.cost_usd) || 0),
       commerce_calls: calls,
       verified_canonical_key: input.verified_canonical_key ?? null,
-      decision: input.routing ? { product_memory_evidence: input.decision ?? null, routing: input.routing } : input.decision,
-      install_hash: input.telemetry.install_hash ?? null,
+      decision: {
+        ...(input.routing ? { product_memory_evidence: input.decision ?? null, routing: input.routing }
+          : input.decision && typeof input.decision === 'object' && !Array.isArray(input.decision) ? input.decision as Record<string, unknown>
+          : { value: input.decision ?? null }),
+        ...(input.telemetry.install_hash ? { install_hash: input.telemetry.install_hash } : {}),
+      },
       created_at: createdAt,
     }),
     ...input.products.map((product) => persistFeedbackContext(input.env, {
