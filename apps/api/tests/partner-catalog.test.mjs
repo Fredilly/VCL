@@ -86,3 +86,19 @@ test('URL identity preserves path case and every unknown selection parameter', (
   assert.notEqual(catalog.catalogUrlKey('https://catalog.shop/Ab?edition=X'), catalog.catalogUrlKey('https://catalog.shop/ab?edition=X'));
   assert.notEqual(catalog.catalogUrlKey('https://catalog.shop/Ab?edition=X'), catalog.catalogUrlKey('https://catalog.shop/Ab?edition=Y'));
 });
+
+test('affiliate ref/source params do not make a single product ambiguous', () => {
+  const product = { ...variant('A', 'brown'), url: 'https://catalog.shop/bag', offers: { ...variant('A','brown').offers, url: 'https://catalog.shop/bag' } };
+  const result = catalog.extractPartnerCatalogMetadata(html(product), 'https://catalog.shop/bag?Utm_Medium=affiliates&Utm_Source=goaffpro&ref=CREATOR');
+  assert.equal(result.resolution, 'resolved');
+  assert.equal(result.sku, 'A');
+});
+
+test('duplicate Product nodes for one offer are not treated as variants', () => {
+  const first = { ...variant('SHOP-1', 'olive'), name: 'Marais Soft Boston Bag in Suede', url: 'https://catalog.shop/products/marais', offers: { '@type': 'Offer', url: 'https://catalog.shop/products/marais?variant=1', price: '440', priceCurrency: 'USD', availability: 'https://schema.org/InStock' } };
+  const second = { ...first, name: 'Marais Soft Boston Bag in Suede - Medium' };
+  const result = catalog.extractPartnerCatalogMetadata(html(first) + html(second), 'https://catalog.shop/products/marais');
+  assert.equal(result.resolution, 'resolved');
+  assert.equal(result.sku, 'SHOP-1');
+  assert.equal(result.availability, 'InStock');
+});

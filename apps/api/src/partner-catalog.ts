@@ -36,7 +36,7 @@ export function catalogUrlKey(value: string, base?: string): string | null {
     if (!safeImageUrl(url.href)) return null;
     const keys: string[] = [];
     url.searchParams.forEach((_value, key) => keys.push(key));
-    for (const key of keys) if (/^(utm_.+|gclid|fbclid|msclkid|mkcid|mkevt|mkrid|campid|customid|campaign|affiliate|affid)$/i.test(key)) url.searchParams.delete(key);
+    for (const key of keys) if (/^(utm_.+|gclid|fbclid|msclkid|mkcid|mkevt|mkrid|campid|customid|campaign|affiliate|affiliate_id|affid|ref|referrer|source|irclickid|srsltid)$/i.test(key)) url.searchParams.delete(key);
     url.searchParams.sort();
     url.hash = '';
     return url.href;
@@ -99,10 +99,21 @@ export function extractPartnerCatalogMetadata(html: string, sourceUrl: string): 
   });
   const matches = rows.filter(row => row.urls.includes(source));
   const hasSelector = Boolean(new URL(source).search);
-  const eligible = matches.length ? matches : rows.length === 1 && !hasSelector
-    && (!rows[0].urls.length || rows[0].urls.includes(source)) ? rows : [];
+  // A canonical product page (no variant selector) may still be listed by its
+  // merchant markup only with a default variant URL. Match the page path, then
+  // collapse duplicate Product nodes that describe the same offer.
+  const sourcePath = new URL(source).pathname;
+  const pathMatches = rows.filter(row => row.urls.some(url => {
+    if (!url) return false;
+    try { return new URL(url).pathname === sourcePath; } catch { return false; }
+  }));
+  const eligible = matches.length ? matches : !hasSelector && pathMatches.length ? pathMatches : [];
+  const identityRows = new Map(eligible.map(row => [
+    [string(row.product.sku) ?? '', row.urls.slice().sort().join('|')].join('~'),
+    row,
+  ]));
   // Repeated identical markup is harmless; inconsistent duplicates are ambiguous.
-  const distinct = new Map(eligible.map(row => [JSON.stringify(row.product), row]));
+  const distinct = new Map([...identityRows.values()].map(row => [JSON.stringify(row.product), row]));
   if (distinct.size !== 1) return empty(rows.length ? 'ambiguous' : 'unavailable');
   const { product, shared, offers } = [...distinct.values()][0];
   const sku = string(product.sku) ?? string(product.productID) ?? string(product.mpn);
