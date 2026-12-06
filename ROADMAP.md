@@ -301,8 +301,9 @@ sponsors. Pass: pilot paid, not promised.
 from public evidence, pilot offer and outreach templates drafted, one-page report
 template written. Handbagholic one-page demo and pilot report built from the existing
 34-row roster (20 correct, zero wrong matches, failures shown); outreach rewritten
-outcome-first. **No prospect contacted; no LOI or pilot.** Founder must approve
-target, sender and price hypothesis before outreach.
+outcome-first. **First outreach sent 2026-12-06 11:21 UTC** to Handbagholic via the
+verified website form (no attachments); follow-up scheduled 2026-12-09. Maria and
+Polène remain held. No reply, LOI or pilot yet; price is still a hypothesis.
 
 **Gate 5 — first revenue**
 One creator or brand paying, cost per creator under $10/month, minimal CSV
