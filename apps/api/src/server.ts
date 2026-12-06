@@ -123,6 +123,7 @@ export interface Env {
   ALPHA_DAILY_SCOOP_LIMIT?: string;
   ALPHA_PILOT_BUDGET_USD?: string;
   ALPHA_MAX_SCOOP_COST_USD?: string;
+  ALPHA_PILOT_MODE?: string;
   VERIFIED_PRODUCT_LEDGER?: VerifiedProductLedgerNamespaceLike;
   AUTONOMOUS_LOOP_MAX_EXPERIMENT_USD?: string;
   AUTONOMOUS_LOOP_DAILY_BUDGET_USD?: string;
@@ -2898,7 +2899,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (timestamp !== undefined && (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp < 0)) return jsonResponse({ error: 'Invalid primary timestamp' }, 400);
       const scoopEventId = typeof record.event_id === 'string' ? record.event_id.slice(0, 120) : '';
       const scoopInstallId = request.headers.get('x-scoop-install-id') ?? '';
-      if (scoopEventId && scoopInstallId) {
+      if (scoopEventId && scoopInstallId && env.ALPHA_PILOT_MODE === 'true') {
         const quota = await startAlphaScoop(env, {
           installId: scoopInstallId, eventId: scoopEventId, day: new Date().toISOString().slice(0, 10),
           limit: Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3,
@@ -3773,7 +3774,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const started = Date.now();
       const markingVerifyV1 = record.benchmark_marking_verify_v1 === true;
       const resolved = await resolveProducts(routedProviders, routedQueries, fallbackDescription, env, context, sourceImage, compareCandidateImages, routing, markingVerifyV1, ledger);
-      if (alphaTelemetry?.event_id && installId) {
+      if (alphaTelemetry?.event_id && installId && env.ALPHA_PILOT_MODE === 'true') {
         const actualCost = Math.max(0.005,
           Number(resolved.cost_usage.verification_usage.cost_usd ?? 0)
           + Number((description.provider_usage as { cost_usd?: number } | undefined)?.cost_usd ?? 0));
