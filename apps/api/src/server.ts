@@ -2528,10 +2528,11 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
       return jsonResponse({ error: 'Unauthorized' }, 401);
     }
-    const body = await request.json().catch(() => null) as { model?: string; task?: string; image?: string; prompt?: string } | null;
+    const body = await request.json().catch(() => null) as { model?: string; task?: string; image?: string; image2?: string; prompt?: string } | null;
     const models = ['@cf/qwen/qwen3.8-27b', '@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.2-11b-vision-instruct', '@cf/moondream/moondream3.1-9B-A2B'];
     if (!body || !body.model || !models.includes(body.model)) return jsonResponse({ error: 'Unknown model' }, 400);
-    if (!body.image || !/^data:image\/(jpeg|png|webp);base64,/.test(body.image) || body.image.length > 700_000) {
+    const validImage = (value: unknown) => typeof value === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(value) && value.length <= 700_000;
+    if (!validImage(body.image) || (body.image2 !== undefined && !validImage(body.image2))) {
       return jsonResponse({ error: 'image data URL required (under 700k chars)' }, 400);
     }
     const prompt = String(body.prompt ?? '').slice(0, 2000) || 'Describe this product crop as JSON: category, subcategory, brand, model, color, material, visible_text, confidence.';
@@ -2541,12 +2542,13 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     let output: unknown = null; let failure: string | null = null;
     try {
       const input = body.model === '@cf/moondream/moondream3.1-9B-A2B'
-        ? { task: 'query', image: body.image, question: prompt, reasoning: false, max_tokens: 256 }
+        ? { task: 'query', image: body.image!, question: prompt, reasoning: false, max_tokens: 256 }
         : body.model === '@cf/meta/llama-3.2-11b-vision-instruct'
-          ? { prompt, image: Array.from(Uint8Array.from(atob(body.image.split(',')[1]), (c) => c.charCodeAt(0))), max_tokens: 256 }
+          ? { prompt, image: Array.from(Uint8Array.from(atob(body.image!.split(',')[1]), (c) => c.charCodeAt(0))), max_tokens: 256 }
           : { messages: [{ role: 'user', content: [
             { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: body.image } },
+            { type: 'image_url', image_url: { url: body.image! } },
+            ...(body.image2 ? [{ type: 'image_url', image_url: { url: body.image2 } }] : []),
           ] }], max_tokens: 256, chat_template_kwargs: { enable_thinking: false } };
       output = await (env.AI as unknown as { run(model: string, input: unknown, options?: unknown): Promise<unknown> })
         .run(body.model, input, { rejectIfBusy: true });

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "note": "Component fixtures only. Frames are cropped from public creator video; no roster data. All calls must go through the neuron ledger.",
+  "cases": [
+    { "id": "attributes", "task": "attribute_extraction", "image": "carryall-monogram.jpg",
+      "prompt": "Return JSON only with category, subcategory, brand, model, color, material, visible_text, confidence. Use null when not visible.",
+      "expect": { "brand": "Louis Vuitton", "category": "bag", "material": "canvas" } },
+    { "id": "ocr", "task": "ocr", "image": "carryall-monogram.jpg",
+      "prompt": "Return JSON only: {\"text\":[visible words]}. Do not infer words that are not visible.",
+      "expect_text": "LOUIS VUITTON" },
+    { "id": "localization", "task": "localization", "image": "carryall-monogram.jpg",
+      "prompt": "Return JSON only: {\"box\":[x,y,width,height]} as fractions of the image around the bag.",
+      "expect": "box" },
+    { "id": "verify_same", "task": "candidate_verification", "image": "carryall-monogram.jpg", "image2": "carryall-monogram.jpg",
+      "prompt": "Return JSON only: {\"same_product\":true|false,\"confidence\":0-1}. Compare the product, not the background.",
+      "expect_same": true },
+    { "id": "verify_different", "task": "candidate_verification", "image": "carryall-monogram.jpg", "image2": "side-trunk-black.jpg",
+      "prompt": "Return JSON only: {\"same_product\":true|false,\"confidence\":0-1}. Compare the product, not the background.",
+      "expect_same": false }
+  ]
+}
