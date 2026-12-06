@@ -85,3 +85,17 @@ test('a 12-cent worst-case reservation covers the measured maximum and bounds $0
   });
   assert.equal(denied.allowed, false);
 });
+
+test('the $1.00 lifetime ceiling survives daily rollover', async () => {
+  const env = envWith(makeDb());
+  for (let i = 1; i <= 8; i++) {
+    assert.equal((await mod.startAlphaScoop(env, {
+      installId: '11111111-1111-4111-8111-111111111111', eventId: `life-${i}`, day: '2026-12-06', limit: 100, maxCostUsd: 0.12, budgetUsd: 100, lifetimeBudgetUsd: 1.0,
+    })).allowed, true);
+  }
+  const nextDay = await mod.startAlphaScoop(env, {
+    installId: '11111111-1111-4111-8111-111111111111', eventId: 'life-next', day: '2026-12-07', limit: 100, maxCostUsd: 0.12, budgetUsd: 100, lifetimeBudgetUsd: 1.0,
+  });
+  assert.equal(nextDay.allowed, false);
+  assert.equal(nextDay.reason, 'lifetime_budget_exhausted');
+});

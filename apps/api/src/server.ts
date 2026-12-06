@@ -123,6 +123,7 @@ export interface Env {
   ALPHA_DAILY_SCOOP_LIMIT?: string;
   ALPHA_PILOT_BUDGET_USD?: string;
   GLOBAL_INFERENCE_BUDGET_USD?: string;
+  GLOBAL_INFERENCE_LIFETIME_BUDGET_USD?: string;
   ALPHA_MAX_SCOOP_COST_USD?: string;
   ALPHA_PILOT_MODE?: string;
   VERIFIED_PRODUCT_LEDGER?: VerifiedProductLedgerNamespaceLike;
@@ -2956,6 +2957,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           limit: pilot ? (Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3) : 100000,
           maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.12,
           budgetUsd: Number(env.GLOBAL_INFERENCE_BUDGET_USD ?? '') || 0.5,
+          lifetimeBudgetUsd: Number(env.GLOBAL_INFERENCE_LIFETIME_BUDGET_USD ?? '') || 1.0,
         });
         if (!quota.allowed) {
           return jsonResponse({ error: 'Scoop inference budget unavailable', reason: quota.reason ?? 'GLOBAL_INFERENCE_BUDGET', failure_state: 'BUDGET_UNAVAILABLE', retryable: false, remaining: quota.remaining, budget_remaining: quota.budget_remaining }, 429);
@@ -3357,6 +3359,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           limit: env.ALPHA_PILOT_MODE === 'true' ? (Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3) : 100000,
           maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.12,
           budgetUsd: Number(env.GLOBAL_INFERENCE_BUDGET_USD ?? '') || 0.5,
+          lifetimeBudgetUsd: Number(env.GLOBAL_INFERENCE_LIFETIME_BUDGET_USD ?? '') || 1.0,
         });
         if (!balance.allowed) {
           return jsonResponse({ error: 'Scoop inference budget unavailable', reason: balance.reason ?? 'GLOBAL_INFERENCE_BUDGET', failure_state: 'BUDGET_UNAVAILABLE', retryable: false, budget_remaining: balance.budget_remaining }, 429);
