@@ -40,3 +40,26 @@ To run the benchmark, either:
 - expose a read-only model list from the account API.
 
 Until then the CHEAP Cloudflare candidate fails closed and consumes zero Neurons.
+
+## Public catalogue verified (2026-12-06)
+
+- `@cf/qwen/qwen3.8-27b` — vision, 262K context, $0.45/M input, $3.20/M output. Chat-style `messages` + `image` data URL.
+- `@cf/google/gemma-4-26b-a4b-it` — vision, 256K context, $0.10/M input, $0.30/M output. Chat-style `messages` + `image`.
+- `@cf/meta/llama-3.2-11b-vision-instruct` — vision, 128K context, $0.0485/M input, $0.676/M output. Requires a one-time `{"prompt":"agree"}` licence call; legacy `prompt` + `image` byte array.
+- `@cf/moondream/moondream3.1-9B-A2B` — image-to-text, $0.30/M input, $1.00/M output. `query`/`caption`/`point`/`detect` skill schema; `reasoning:false` for deterministic output.
+
+The model formerly documented as `moondream3.1` is not this id; it resolves to the 9B-A2B MoE entry above.
+
+## Account-wide call-site audit
+
+Workers AI is used in this repository in two places:
+- `CloudflareVisionProvider` (`@cf/qwen/qwen3.8-27b`) as a vision fallback for description/localisation.
+- Jev routing via `env.AI` when no Vercel gateway key is configured.
+
+Across the other local projects, only `auntyalice` declares an Workers AI binding, and it is `AI_SEARCH` (namespace binding), not `env.AI.run`. No other known application shares the inference binding.
+
+The account-wide guard is therefore the Neuron ledger in the existing `VERIFIED_PRODUCT_LEDGER`; callers must reserve before `env.AI.run`. The admin probe does that and commits the full reservation, including on timeout or a missing usage report.
+
+## Bounded probe
+
+`POST /admin/ai-bench` (diag token) accepts only the four allowlisted ids, a data-URL image under 700k chars, and a 2k prompt. It reserves 1,500 neurons, calls once with `rejectIfBusy`, and commits the reservation whether or not usage is reported. `GET /admin/ai-budget` reports remaining target capacity.

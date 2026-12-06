@@ -2447,6 +2447,15 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     }
     return jsonResponse({ count: rows.length, rows });
   }
+  if (request.method === 'GET' && path === '/admin/ai-budget') {
+    const presented = request.headers.get('x-scoop-diag-token') ?? '';
+    const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+    if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+    const status = await verifiedLedgerRequest<Record<string, unknown>>(env, '/neuron/status', {});
+    return jsonResponse(status ?? { error: 'Budget ledger unavailable' });
+  }
   if (request.method === 'GET' && path === '/admin/provider-check') {
     // Read-only credential diagnostic. Returns status, limits and a sanitized
     // provider message; never the key or a request header.
@@ -2508,6 +2517,47 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? limit : 40);
       return jsonResponse({ count: decisions.length, decisions });
     }
+
+  if (request.method === 'POST' && path === '/admin/ai-bench') {
+    // Experimental, admin-only Workers AI probe. Reserves a conservative neuron
+    // budget before the call and always commits it: Workers AI reports no reliable
+    // per-call neuron usage, so nothing is released on a timeout or missing report.
+    const presented = request.headers.get('x-scoop-diag-token') ?? '';
+    const expected = env.SCOOP_DIAG_READ_TOKEN ?? '';
+    if (!expected || presented.length !== expected.length || !timingSafeEqualStr(presented, expected)) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+    const body = await request.json().catch(() => null) as { model?: string; task?: string; image?: string; prompt?: string } | null;
+    const models = ['@cf/qwen/qwen3.8-27b', '@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.2-11b-vision-instruct', '@cf/moondream/moondream3.1-9B-A2B'];
+    if (!body || !body.model || !models.includes(body.model)) return jsonResponse({ error: 'Unknown model' }, 400);
+    if (!body.image || !/^data:image\/(jpeg|png|webp);base64,/.test(body.image) || body.image.length > 700_000) {
+      return jsonResponse({ error: 'image data URL required (under 700k chars)' }, 400);
+    }
+    const prompt = String(body.prompt ?? '').slice(0, 2000) || 'Describe this product crop as JSON: category, subcategory, brand, model, color, material, visible_text, confidence.';
+    const reservation = await verifiedLedgerRequest<{ ok: boolean; day: string; reserved: number; remaining: number; reason?: string }>(env, '/neuron/reserve', { neurons: 1500 });
+    if (!reservation?.ok) return jsonResponse({ error: 'Neuron budget exhausted', ...reservation }, 429);
+    const started = Date.now();
+    let output: unknown = null; let failure: string | null = null;
+    try {
+      const input = body.model === '@cf/moondream/moondream3.1-9B-A2B'
+        ? { query: 'query', image: body.image, question: prompt, reasoning: false, max_tokens: 256 }
+        : body.model === '@cf/meta/llama-3.2-11b-vision-instruct'
+          ? { prompt, image: Array.from(Uint8Array.from(atob(body.image.split(',')[1]), (c) => c.charCodeAt(0))), max_tokens: 256 }
+          : { messages: [{ role: 'user', content: prompt }], image: body.image, max_tokens: 256, chat_template_kwargs: { enable_thinking: false } };
+      output = await (env.AI as unknown as { run(model: string, input: unknown, options?: unknown): Promise<unknown> })
+        .run(body.model, input, { rejectIfBusy: true });
+    } catch (error) {
+      failure = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+    }
+    // Commit the whole reservation whether or not a usage report exists.
+    await verifiedLedgerRequest(env, '/neuron/commit', { day: reservation.day, reserved: 1500, actual: 1500 }).catch(() => null);
+    const text = typeof output === 'string' ? output
+      : (output as { response?: string; result?: { response?: string } })?.response
+        ?? (output as { result?: { response?: string } })?.result?.response ?? null;
+    return jsonResponse({ model: body.model, task: body.task ?? null, latency_ms: Date.now() - started,
+      failure, text: typeof text === 'string' ? text.slice(0, 1200) : null, outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
+      reserved_neurons: 1500, day: reservation.day });
+  }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
   if (path === '/alpha/waitlist') {
