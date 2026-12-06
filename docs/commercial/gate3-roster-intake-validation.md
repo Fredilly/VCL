@@ -41,6 +41,17 @@ Bagholic-specific one.
 - Fixtures use public product names and plausible seller URLs, not claims about
   current price or stock.
 
+## Partner-feed shape (preferred path)
+
+A three-row partner feed with explicit `title, sku, gtin, url, image_url, brand,
+category, price` parsed cleanly across footwear, handbags and electronics: all
+three kept SKU, GTIN, brand, category, seller URL and image URL, with zero
+warnings. Rows remain `NEEDS_REVIEW` because availability is not asserted by the
+feed; a feed cannot by itself prove the item is buyable now. This is the intended
+intake path — no scraping, no WAF bypass.
+
+Fixture: `tests/roster-intake-gate3/partner-feed.csv`.
+
 ## Live-resolution attempt (zero inference)
 
 - **Apple iPhone 16 Pro** — page reachable; no machine-readable availability or
