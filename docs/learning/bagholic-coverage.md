@@ -1,4 +1,7 @@
-# Bagholic roster coverage
+# Internal engineering evidence — Bagholic roster coverage
+
+> Internal only. Contains confidence scores and inference cost; do not send to a
+> prospect. Customer-facing version: `docs/commercial/customer/handbagholic-report.pdf`.
 
 Roster: `n9u8ynhBdSo` (Bagholic), 36 canonical rows, 34 eligible for visual
 comparison. Evidence: 11 distinct frames from the 39 sampled clicks, plus the decision
