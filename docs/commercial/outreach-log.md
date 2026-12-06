@@ -1,0 +1,31 @@
+# Outreach log
+
+## 2026-12-06 11:21 UTC — Handbagholic (Steph Turton)
+
+- **Channel:** handbagholic.co.uk/contact-us/ collaboration form (verified page; no public email).
+- **Sender:** Fred — Scoop, `fred@article6.org` (Scoop-branded identity; Article6 is the parent domain).
+- **Subject:** 20-second Scoop demo for your Louis Vuitton video
+- **Attachments:** none, per instruction.
+- **Confirmation:** form returned “Thanks for contacting us! We will be in touch with you shortly.”
+  Evidence: `docs/commercial/evidence/handbagholic-form-confirmation.png`.
+- **Follow-up:** 2026-12-09 09:00 UTC (three business days; reminder job `8bc152aedace`).
+- **Status:** sent, no reply yet.
+
+### Message sent verbatim
+
+> Hi Steph,
+>
+> I'm Fred, the founder of Scoop. I've been working on a way to make existing YouTube videos shoppable without creators having to re-edit or manually tag their content.
+>
+> I made a short demonstration using your Louis Vuitton Top 10 video and your existing product list.
+>
+> I'd love to show you what it looks like and explore whether it could help generate more clicks on the products you already feature.
+>
+> Happy to run a free pilot with you.
+>
+> Can I send you the 20-second demo?
+>
+> Fred
+
+Maria Draganova and Polène were **not contacted** and remain held until this cycle
+closes.

@@ -18,18 +18,19 @@ Question: can Scoop keep a creator's existing affiliate link and attribution?
 
 ## Not verified / risk
 
-- **The admin verification path can replace the destination with a canonical URL**
-  (`server.ts`: `destination = sourceMetadata.canonical_url || destinationInput`).
-  If the canonical URL drops `aff`, `utm_` or network parameters, the creator's
-  attribution is lost. There is no test asserting that tracking survives that path.
-- No live affiliate network (Awin, Impact, CJ, Rakuten) has been tested end to end.
-- We cannot claim "your existing links and attribution are preserved everywhere"
-  yet. The honest customer claim is: **roster-supplied links are kept as supplied;
-  we are verifying the downstream paths before promising attribution.**
+- The admin verification path used to replace the destination with a canonical URL
+  and could drop `aff`, `utm_` or network parameters. **Fixed:** `preserveTrackingParams`
+  now merges known tracking parameters from the supplied URL onto the canonical URL;
+  tests cover affiliate/UTM/Impact parameters and reject non-tracking query params.
+- No live affiliate network (Awin, Impact, CJ, Rakuten) has been tested end to end,
+  and the fix is not deployed yet.
+- Honest customer claim remains: **roster-supplied links are kept as supplied and
+  known tracking parameters survive canonicalisation in tests; end-to-end network
+  attribution is verified in the pilot, not promised.**
 
 ## Decision
 
 Do not make affiliate preservation a headline promise in the first outreach. Ask
 the creator to supply her tracked links, preserve them at intake, and verify the
-outbound URL in the pilot before claiming it. Fixing canonicalisation is only
-justified if the pilot shows a dropped tag.
+outbound URL in the pilot before claiming it. The canonicalisation fix is covered
+by unit tests but needs a deployed click check before any stronger claim.
