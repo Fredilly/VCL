@@ -1,7 +1,9 @@
 import type { WorkersAiBinding } from './jev.js';
 import { VercelJevBinding } from './vercel-jev.js';
+import { createBudgetedAiBinding, ledgerBudgetHooks } from './ai-budget.js';
+import type { VerifiedProductLedgerEnv } from './verified-product-ledger.js';
 
-export type JevBindingEnv = {
+export type JevBindingEnv = VerifiedProductLedgerEnv & {
   AI?: WorkersAiBinding;
   AI_GATEWAY_API_KEY?: string;
 };
@@ -11,6 +13,6 @@ export function resolveJevBinding(env: JevBindingEnv): WorkersAiBinding | undefi
   // Prefer the configured Vercel AI Gateway route, where Jev is currently free,
   // so the zero-budget path does not depend on prepaid Cloudflare credits.
   if (env.AI_GATEWAY_API_KEY) return new VercelJevBinding(env.AI_GATEWAY_API_KEY);
-  if (env.AI) return env.AI;
+  if (env.AI) return createBudgetedAiBinding(env.AI, ledgerBudgetHooks(env));
   return undefined;
 }
