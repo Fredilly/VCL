@@ -138,11 +138,11 @@ export async function authorizeAlphaRequest(env: AlphaAccessEnv, request: Reques
   return Boolean(result?.authorized);
 }
 
-export async function startAlphaScoop(env: AlphaAccessEnv, input: { installId: string; eventId: string; day: string; limit?: number; maxCostUsd?: number; budgetUsd?: number }): Promise<{ allowed: boolean; reason?: string; remaining?: number; budget_remaining?: number }> {
+export async function startAlphaScoop(env: AlphaAccessEnv, input: { installId: string; eventId: string; day: string; limit?: number; maxCostUsd?: number; budgetUsd?: number; lifetimeBudgetUsd?: number }): Promise<{ allowed: boolean; reason?: string; remaining?: number; budget_remaining?: number }> {
   if (!env.ALPHA_ACCESS_LEDGER) return { allowed: true };
   const result = await ledgerPost<{ allowed: boolean; reason?: string; remaining?: number; budget_remaining?: number }>(env, '/scoop/start', {
     install_id: input.installId, event_id: input.eventId, day: input.day,
-    limit: input.limit ?? 3, max_cost_usd: input.maxCostUsd ?? 0.05, budget_usd: input.budgetUsd ?? 0.5,
+    limit: input.limit ?? 3, max_cost_usd: input.maxCostUsd ?? 0.12, budget_usd: input.budgetUsd ?? 0.5, lifetime_budget_usd: input.lifetimeBudgetUsd ?? 1.0,
   });
   return result ?? { allowed: false, reason: 'alpha_ledger_unavailable' };
 }
@@ -204,7 +204,7 @@ export class AlphaAccessLedger {
       if (!eventId || !day) return Response.json({ allowed: false, reason: 'invalid_request' }, { status: 400 });
       if (path === '/scoop/start') {
         const limit = Math.max(1, Math.min(20, Number(body.limit) || 3));
-        const maxCost = Math.max(0, Math.min(1, Number(body.max_cost_usd) || 0.05));
+        const maxCost = Math.max(0, Math.min(1, Number(body.max_cost_usd) || 0.12));
         const existing = this.rows('SELECT status FROM alpha_scoop WHERE event_id = ? LIMIT 1', eventId)[0];
         if (existing) return Response.json({ allowed: true, duplicate: true });
         const used = Number(this.rows('SELECT COUNT(*) AS count FROM alpha_scoop WHERE install_id = ? AND day = ?', installId, day)[0]?.count ?? 0);
@@ -214,9 +214,18 @@ export class AlphaAccessLedger {
         const spent = Number(budget?.spent_usd ?? 0);
         const budgetLimit = Math.max(0, Math.min(100, Number(body.budget_usd) || 0.5));
         if (spent + reserved + maxCost > budgetLimit) return Response.json({ allowed: false, reason: 'pilot_budget_exhausted', remaining: Math.max(0, budgetLimit - spent - reserved) });
+        const lifetimeBudget = Math.max(0, Math.min(100, Number(body.lifetime_budget_usd) || 1.0));
+        const lifetime = this.rows('SELECT reserved_usd, spent_usd FROM alpha_budget WHERE day = ? LIMIT 1', '__lifetime__')[0];
+        const lifetimeReserved = Number(lifetime?.reserved_usd ?? 0);
+        const lifetimeSpent = Number(lifetime?.spent_usd ?? 0);
+        if (lifetimeSpent + lifetimeReserved + maxCost > lifetimeBudget) {
+          return Response.json({ allowed: false, reason: 'lifetime_budget_exhausted', remaining: Math.max(0, lifetimeBudget - lifetimeSpent - lifetimeReserved) });
+        }
         this.sql.exec('INSERT INTO alpha_scoop (event_id, install_id, day, reserved_usd, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', eventId, installId, day, maxCost, 'reserved', new Date().toISOString());
         if (budget) this.sql.exec('UPDATE alpha_budget SET reserved_usd = reserved_usd + ? WHERE day = ?', maxCost, day);
         else this.sql.exec('INSERT INTO alpha_budget (day, reserved_usd, spent_usd) VALUES (?, ?, 0)', day, maxCost);
+        if (lifetime) this.sql.exec('UPDATE alpha_budget SET reserved_usd = reserved_usd + ? WHERE day = ?', maxCost, '__lifetime__');
+        else this.sql.exec('INSERT INTO alpha_budget (day, reserved_usd, spent_usd) VALUES (?, ?, 0)', '__lifetime__', maxCost);
         return Response.json({ allowed: true, remaining: Math.max(0, limit - used - 1), budget_remaining: Math.max(0, budgetLimit - spent - reserved - maxCost) });
       }
       const row = this.rows('SELECT reserved_usd, actual_usd, status FROM alpha_scoop WHERE event_id = ? AND install_id = ? LIMIT 1', eventId, installId)[0];
@@ -226,6 +235,7 @@ export class AlphaAccessLedger {
       const actual = Math.max(0, Math.min(reservedCost, Number(body.actual_cost_usd) || 0));
       this.sql.exec('UPDATE alpha_scoop SET actual_usd = ?, status = ? WHERE event_id = ?', actual, 'done', eventId);
       this.sql.exec('UPDATE alpha_budget SET reserved_usd = MAX(0, reserved_usd - ?), spent_usd = spent_usd + ? WHERE day = ?', reservedCost, actual, day);
+      this.sql.exec('UPDATE alpha_budget SET reserved_usd = MAX(0, reserved_usd - ?), spent_usd = spent_usd + ? WHERE day = ?', reservedCost, actual, '__lifetime__');
       return Response.json({ accepted: true, actual_cost_usd: actual });
     }
     const inviteId = typeof body.invite_id === 'string' ? body.invite_id.slice(0, 80) : '';
