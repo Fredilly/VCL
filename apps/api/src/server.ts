@@ -2528,8 +2528,14 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         const byContent: Record<string, number> = {};
         const byFailure: Record<string, number> = {};
         let cost = 0, compared = 0, latency = 0, feedback = 0, earliest: string | null = null, latest: string | null = null;
+        const installs = new Map<string, number>();
+        const stateCounts: Record<string, number> = {};
+        let attributed = 0;
         for (const row of decisions) {
-          const state = String(row.state ?? 'UNKNOWN'); byState[state] = (byState[state] ?? 0) + 1;
+          const state = String(row.state ?? 'UNKNOWN'); stateCounts[state] = (stateCounts[state] ?? 0) + 1; byState[state] = (byState[state] ?? 0) + 1;
+          if (typeof row.install_hash === 'string' && row.install_hash) {
+            installs.set(row.install_hash, (installs.get(row.install_hash) ?? 0) + 1); attributed++;
+          }
           const ref = String(row.content_ref ?? 'unknown'); byContent[ref] = (byContent[ref] ?? 0) + 1;
           cost += Number(row.verification_cost_usd ?? 0) || 0;
           latency += Number(row.latency_ms ?? 0) || 0;
@@ -2547,13 +2553,21 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           summary: {
             decisions: decisions.length,
             distinct_events: new Set(decisions.map((row) => row.event_id)).size,
-            states: byState, content_refs: byContent, failure_reasons: byFailure,
+            states: byState,
+            successful_scoops: stateCounts.RESULTS ?? 0,
+            no_result_scoops: stateCounts.NO_RESULTS ?? 0,
+            unavailable_scoops: stateCounts.TEMPORARILY_UNAVAILABLE ?? 0,
+            content_refs: byContent, failure_reasons: byFailure,
             verification_cost_usd: Number(cost.toFixed(6)), comparisons: compared,
             feedback_count: feedback, average_latency_ms: decisions.length ? Math.round(latency / decisions.length) : 0,
             earliest_decision: earliest, latest_decision: latest,
-            distinct_installs: null,
-            install_attribution: 'not_recorded',
-            note: 'Decision records do not store an install id; they cannot distinguish founder/internal tests from Store users. Commercial clicks are logs only, not decision records.',
+            distinct_installs: installs.size,
+            repeat_installs: [...installs.values()].filter((count) => count > 1).length,
+            single_scoop_installs: [...installs.values()].filter((count) => count === 1).length,
+            attributed_decisions: attributed,
+            unattributed_decisions: decisions.length - attributed,
+            install_attribution: installs.size ? 'hashed_install_id_partial' : 'not_recorded_for_these_rows',
+            note: 'Install ids are stored only as SHA-256 hashes on deliberate Scoop decisions. Rows created before this field have no attribution; commercial clicks remain logs only.',
           },
           decisions,
         });
@@ -3326,6 +3340,10 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // table is exactly the kind of persistent identifier we promise not to keep.
       if (!alphaTelemetry && request.headers.get('x-scoop-install-id')?.trim()) {
         alphaTelemetry = { event_id: crypto.randomUUID(), session_id: crypto.randomUUID(), interaction_started_at: Date.now() };
+      }
+      if (alphaTelemetry && installId) {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(installId));
+        alphaTelemetry.install_hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
       }
       const rawDescription = record.description as Record<string, unknown> | null;
       const sourceImage = parseSourceImage(record.source_image);

@@ -4,6 +4,8 @@ export type AlphaTelemetryEnvelope = {
   event_id: string;
   session_id: string;
   interaction_started_at: number;
+  /** SHA-256 of the install id; never the raw id. */
+  install_hash?: string;
 };
 
 function boundedId(value: unknown, field: string) {

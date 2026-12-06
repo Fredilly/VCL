@@ -108,6 +108,7 @@ export type ScoopLearningRecord = {
    * it returned. Without this a click teaches the system nothing, and the same
    * roster has to be re-derived from scratch next time. */
   decision?: unknown;
+  install_hash?: string | null;
   created_at: string;
 };
 
@@ -496,9 +497,16 @@ export class FeedbackLedger {
 
   private migrateDecisionColumn(): void {
     const applied = Array.from(this.sql.exec('SELECT version FROM _feedback_schema_migrations WHERE version = 2 LIMIT 1')).length;
-    if (applied) return;
-    this.sql.exec('ALTER TABLE scoop_learning ADD COLUMN decision_json TEXT');
-    this.sql.exec('INSERT INTO _feedback_schema_migrations (version) VALUES (2)');
+    if (!applied) {
+      this.sql.exec('ALTER TABLE scoop_learning ADD COLUMN decision_json TEXT');
+      this.sql.exec('INSERT INTO _feedback_schema_migrations (version) VALUES (2)');
+    }
+    const installApplied = Array.from(this.sql.exec('SELECT version FROM _feedback_schema_migrations WHERE version = 3 LIMIT 1')).length;
+    if (!installApplied) {
+      this.sql.exec('ALTER TABLE scoop_learning ADD COLUMN install_hash TEXT');
+      this.sql.exec('CREATE INDEX IF NOT EXISTS idx_scoop_install_hash ON scoop_learning(install_hash)');
+      this.sql.exec('INSERT INTO _feedback_schema_migrations (version) VALUES (3)');
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -517,8 +525,8 @@ export class FeedbackLedger {
         `INSERT INTO scoop_learning (
           event_id, session_id, platform, content_ref, timestamp_ms, state, evidence_key, category, subcategory, brand, model, color, material,
           visible_text_json, logos_markings_json, distinctive_features_json, shape_silhouette_json, style_attributes_json,
-          vision_model, latency_ms, verification_cost_usd, commerce_calls_json, verified_canonical_key, decision_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          vision_model, latency_ms, verification_cost_usd, commerce_calls_json, verified_canonical_key, decision_json, install_hash, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(event_id) DO UPDATE SET
           platform=excluded.platform, content_ref=excluded.content_ref, timestamp_ms=excluded.timestamp_ms,
           state=excluded.state, evidence_key=excluded.evidence_key, category=excluded.category, subcategory=excluded.subcategory,
@@ -528,7 +536,7 @@ export class FeedbackLedger {
           style_attributes_json=excluded.style_attributes_json, vision_model=excluded.vision_model,
           latency_ms=excluded.latency_ms, verification_cost_usd=excluded.verification_cost_usd,
           commerce_calls_json=excluded.commerce_calls_json, verified_canonical_key=excluded.verified_canonical_key,
-          decision_json=excluded.decision_json`,
+          decision_json=excluded.decision_json, install_hash=excluded.install_hash`,
         eventId, value.session_id ? bounded(value.session_id, 160) : null,
         value.platform ? bounded(value.platform, 40) : null,
         value.content_ref ? bounded(value.content_ref, 180) : null,
@@ -542,6 +550,7 @@ export class FeedbackLedger {
         Math.max(0, Number(value.verification_cost_usd) || 0), JSON.stringify(calls),
         value.verified_canonical_key ? bounded(value.verified_canonical_key, 220) : null,
         value.decision === undefined ? null : JSON.stringify(value.decision).slice(0, 20_000),
+        value.install_hash ? bounded(value.install_hash, 64) : null,
         bounded(value.created_at, 40) || new Date().toISOString(),
       );
       return Response.json({ accepted: true });
@@ -752,7 +761,7 @@ export class FeedbackLedger {
                WHERE f.event_id=l.event_id AND c.result_class='EXACT' AND f.feedback_type IN ('wrong_item','wrong_category','not_similar')) AS false_exact_feedback_count
            FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`
         : `SELECT l.event_id, l.content_ref, l.timestamp_ms, l.state, l.verified_canonical_key,
-               l.latency_ms, l.verification_cost_usd, l.decision_json, l.created_at,
+               l.latency_ms, l.verification_cost_usd, l.decision_json, l.install_hash, l.created_at,
                (SELECT COUNT(*) FROM feedback f WHERE f.event_id = l.event_id) AS feedback_count
         FROM scoop_learning l ${where} ORDER BY l.created_at DESC LIMIT ?`;
       const decisions = this.rows(select, ...bindings);
