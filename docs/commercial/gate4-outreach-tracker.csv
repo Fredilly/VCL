@@ -1,7 +1,7 @@
-prospect,type,status,channel,contact,date,reply,next_action,notes
-Bagholic,creator,warm_prior_work,none,,,not_contacted,founder approval,existing 34-row roster
-Marquita Richardson,creator,researched,none,,,not_contacted,founder approval,LTK links in what-in-my-bag video
-Ashley Kimchi,creator,researched,none,,,not_contacted,founder approval,LTK what-in-my-bag post
-Polene,brand,researched,none,,,not_contacted,founder approval,CJ affiliate 3% listed
-Strathberry,brand,researched,none,,,not_contacted,founder approval,Impact/Awin 10% listed; 16 markets
-Radley London,brand,researched,none,,,not_contacted,founder approval,6-15% listed; US/UK/CA
+rank,prospect,type,status,channel,contact,evidence_tier,proposed_pilot,reason,date,reply,next_action
+1,Handbagholic (Steph Turton),creator,not_contacted,collaboration_form,,CONFIRMED,"free pilot; then $149/mo or $49/video",existing 34-row roster; 143K subs; long-running bag catalogue,,,founder approval
+2,Polene,brand,not_contacted,email; partnership_form,contact@polene-paris.com,CONFIRMED,"free audit; $499 30-day pilot",CJ 3% affiliate; product feed; creator seeding,,,founder approval
+3,Strathberry,brand,not_contacted,email,press@strathberry.com,CONFIRMED,"free audit; $499-750 pilot",10% Impact/Awin; 16 markets; visual signature,,,founder approval
+4,Maria Draganova,creator,not_contacted,email,business.mariadraganova@gmail.com,REPORTED,"free pilot; then $99/video or $149/mo",193K subs; luxury bag hauls; public email,,,founder approval
+5,Radley London,brand,not_contacted,email,Aimee.Larsen@radleyandco.com,CONFIRMED,"free audit; $499 pilot",Rakuten 6-15%; US/UK/CA; everyday bags,,,founder approval
+6,Ashley Kimchi,creator,not_contacted,LTK,,CONFIRMED,"free usability pilot only",LTK/ShopMy links but ~1.5K LTK followers,,,not a paid lead
