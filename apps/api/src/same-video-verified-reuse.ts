@@ -20,6 +20,7 @@ export type SameVideoReuseReason =
   | 'incomplete_comparison'
   | 'head_to_head_required'
   | 'roster_exceeds_visual_budget'
+  | 'verified_evidence_reuse'
   | 'no_candidate';
 
 export type SameVideoReuseDecision = {
@@ -1125,4 +1126,40 @@ export function resolveSameVideoReuse(input: {
   const model = exactModelSameVideoReuse(input);
   if (model.mapping) return model;
   return distinctiveTextSameVideoReuse(input);
+}
+
+
+/**
+ * Versioned verified-evidence reuse. Only an observation recorded for the same
+ * exact crop and the same roster revision may answer a click; a changed frame,
+ * changed roster or missing digest is a miss. Revocation is handled by the
+ * caller's reviewed-negative filter before this lookup.
+ */
+export function reuseVerifiedAppearance(input: {
+  candidates: SameVideoCanonicalCandidate[];
+  crop_hash: string | null | undefined;
+  roster_revision: string;
+  revoked_canonical_keys?: Set<string>;
+}): SameVideoReuseDecision {
+  if (!input.crop_hash) return { mapping: null, canonical_key: null, confidence: 0, reason: 'no_candidate' };
+  const hits = new Map<string, SameVideoCanonicalCandidate>();
+  let confidence = 0;
+  for (const candidate of input.candidates) {
+    if (input.revoked_canonical_keys?.has(candidate.identity.canonical_key)) continue;
+    for (const observation of candidate.mapping.trusted_observations ?? []) {
+      if (observation.crop_hash !== input.crop_hash) continue;
+      if (observation.roster_revision !== input.roster_revision) continue;
+      hits.set(candidate.identity.canonical_key, candidate);
+      confidence = Math.max(confidence, observation.confidence);
+    }
+  }
+  if (hits.size === 0) return { mapping: null, canonical_key: null, confidence: 0, reason: 'no_candidate' };
+  if (hits.size > 1) return { mapping: null, canonical_key: null, confidence: 0, reason: 'ambiguous' };
+  const [canonicalKey, candidate] = [...hits][0];
+  return {
+    mapping: candidate.mapping,
+    canonical_key: canonicalKey,
+    confidence: Math.max(0.8, Math.min(1, confidence)),
+    reason: 'verified_evidence_reuse',
+  };
 }

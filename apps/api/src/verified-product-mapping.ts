@@ -17,6 +17,10 @@ export type VpmTrustedObservation = {
   style_attributes: string[];
   color?: string | null;
   material?: string | null;
+  /** Exact source-crop digest; evidence without it is never reused. */
+  crop_hash?: string | null;
+  /** Hash of the roster keys this observation was verified against. */
+  roster_revision?: string | null;
 };
 
 export type VerifiedProductMapping = {

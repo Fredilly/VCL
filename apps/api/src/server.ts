@@ -34,7 +34,8 @@ import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, create
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
 import { advancingRosterFamiliesCapped, interleaveFamilyRepresentatives, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
-import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
+import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, reuseVerifiedAppearance, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
+import { shortHash } from './roster-outline.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
 import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
 import { authorizeAdminSession, createAdminInvite, createBootstrapAdmin, redeemAdminInvite, auditAdminAction, type AdminAccessNamespaceLike } from './admin-access.js';
@@ -3316,9 +3317,10 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (durableMappings.some((mapping) => mapping.provenance === 'admin_verified' && !mapping.canonical_key)) {
         durableMappings = await backfillLegacyAdminCanonicalMappings(env, durableMappings).catch(() => durableMappings);
       }
-      const reviewedNegatives = sourceImage && context?.platform && contentRef
+      const cropAsset = sourceImage && context?.platform && contentRef ? await assetDigest(sourceImage) : null;
+      const reviewedNegatives = cropAsset && context?.platform && contentRef
         ? (await verifiedLedgerRequest<{ canonical_keys: string[] }>(env, '/learning/negatives', {
-          crop_asset: await assetDigest(sourceImage), platform: context.platform, content_ref: contentRef,
+          crop_asset: cropAsset, platform: context.platform, content_ref: contentRef,
         }).catch(() => null))?.canonical_keys ?? [] : [];
       const reviewedNegativeKeys = new Set(reviewedNegatives);
       durableMappings = durableMappings.filter(mapping => !mapping.canonical_key || !reviewedNegativeKeys.has(mapping.canonical_key));
@@ -3385,6 +3387,16 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       );
       const partnerCanonicalRows = [...configuredCanonicalRows, ...alphaCanonicalRows].filter(row => !reviewedNegativeKeys.has(row.identity.canonical_key));
       let canonicalRows: SameVideoCanonicalCandidate[] = partnerCanonicalRows;
+      const rosterRevision = shortHash(canonicalRows.map((row) => row.identity.canonical_key).sort().join('|'));
+      // A verified observation for this exact crop and roster revision answers
+      // without re-comparing every candidate. Anything else is a miss.
+      if (!verifiedMapping && cropAsset && canonicalRows.length) {
+        const reusedEvidence = reuseVerifiedAppearance({ candidates: canonicalRows, crop_hash: cropAsset, roster_revision: rosterRevision, revoked_canonical_keys: reviewedNegativeKeys });
+        if (reusedEvidence.mapping) {
+          verifiedMapping = reusedEvidence.mapping;
+          sameVideoReuse = reusedEvidence;
+        }
+      }
       if (!verifiedMapping && (durableMappings.length || partnerCanonicalRows.length)) {
         const canonicalMappings = durableMappings.filter((mapping) => Boolean(mapping.canonical_key));
         const durableCanonicalRows = (await Promise.all(canonicalMappings.map(async (mapping) => {
@@ -3426,6 +3438,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
                 timestamp_ms: context.timestamp_ms ?? null,
                 reason: sameVideoReuse.reason as 'model_exact' | 'distinctive_text_exact' | 'visual_confirmed',
                 confidence: sameVideoReuse.confidence,
+                crop_hash: cropAsset,
+                roster_revision: rosterRevision,
                 visible_text: description.visible_text,
                 logos_markings: description.logos_markings,
                 distinctive_features: description.distinctive_features,

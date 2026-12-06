@@ -258,12 +258,16 @@ function normalizeObservation(value: unknown): VpmTrustedObservation | null {
     style_attributes: boundedList(record.style_attributes),
     color: bounded(record.color, 80) || null,
     material: bounded(record.material, 80) || null,
+    crop_hash: bounded(record.crop_hash, 120) || null,
+    roster_revision: bounded(record.roster_revision, 120) || null,
   };
 }
 
 function observationKey(observation: VpmTrustedObservation): string {
   const evidence = [
     observation.reason,
+    observation.crop_hash ?? '',
+    observation.roster_revision ?? '',
     observation.visible_text.join('|'),
     observation.logos_markings.join('|'),
     observation.distinctive_features.join('|'),
