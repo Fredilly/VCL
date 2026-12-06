@@ -649,7 +649,7 @@ async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, s
     stopSearchingQuips = startSearchingQuips(panelTitle);
     const requestId = crypto.randomUUID();
     const visionStarted = Date.now();
-    const response: unknown = supplied ?? await browser.runtime.sendMessage({ type: 'VCL_ANALYZE_SELECTION', requestId, dataUrl: result.dataUrl, timestamp: result.currentTime,
+    const response: unknown = supplied ?? await browser.runtime.sendMessage({ type: 'VCL_ANALYZE_SELECTION', requestId, event_id: scoopEventId, dataUrl: result.dataUrl, timestamp: result.currentTime,
       point: result.crop ? selectionPoint(result) : undefined });
     if (!supplied) stageTiming.vision_ms = Date.now() - visionStarted;
     if (controller.signal.aborted) return;
