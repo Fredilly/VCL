@@ -59,7 +59,7 @@ test('OpenRouter gateway uses the documented chat endpoint and retains bearer au
     assert.equal(request.init.headers.Authorization, 'Bearer or-secret');
     assert.equal(request.init.headers['cf-aig-authorization'], 'Bearer gateway-run-token');
     assert.equal(request.init.headers['cf-aig-collect-log-payload'], 'false');
-    assert.deepEqual(JSON.parse(request.init.body).provider, { data_collection: 'deny', zdr: true });
+    assert.deepEqual(JSON.parse(request.init.body).provider, { data_collection: 'deny' });
     assert.equal(result.category, 'shoe');
   } finally { globalThis.fetch = originalFetch; }
 });
