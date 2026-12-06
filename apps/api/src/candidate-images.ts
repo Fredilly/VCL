@@ -789,7 +789,13 @@ export async function compareCandidateImages(
                   // Match recognition's no-training / zero-retention routing for every
                   // OpenRouter attempt, including Cloudflare's provider-native route.
                   // Other generic gateways must not receive provider-specific fields.
-                  ...(isOpenRouterPrivacyRoute ? { provider: { data_collection: 'deny', zdr: true } } : {}),
+                  ...(isOpenRouterPrivacyRoute ? {
+                    // 2.5 Flash-Lite has no ZDR endpoint; zdr=true filters every
+                    // provider out and returns an empty set. Keep no-training.
+                    provider: /gemini-2\.5-flash-lite/.test(activeModel)
+                      ? { data_collection: 'deny' }
+                      : { data_collection: 'deny', zdr: true },
+                  } : {}),
                   response_format: structured
                     ? { type: 'json_schema', json_schema: { name: 'candidate_comparison', strict: true, schema: VERIFIER_JSON_SCHEMA } }
                     : { type: 'json_object' },
