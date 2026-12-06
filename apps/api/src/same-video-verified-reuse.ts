@@ -676,6 +676,9 @@ export function advancingRosterFamiliesCapped(input: {
   comparisons: Map<string, ImageComparison>;
   margin?: number;
   limit?: number;
+  /** A dominant family may advance alone; close evidence keeps the usual cap. */
+  clearWinnerScore?: number;
+  clearWinnerGap?: number;
 }): string[] {
   const scores = new Map<string, number>();
   const unexamined = new Set<string>();
@@ -689,10 +692,12 @@ export function advancingRosterFamiliesCapped(input: {
   const best = Math.max(...scores.values());
   const margin = input.margin ?? ROSTER_FAMILY_ADVANCE_MARGIN;
   const limit = Math.max(1, input.limit ?? ROSTER_FAMILY_ADVANCE_LIMIT);
-  const close = [...scores]
-    .filter(([, score]) => score >= best - margin)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, limit)
+  const ranked = [...scores].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const clearWinner = best >= (input.clearWinnerScore ?? 0.9)
+    && (ranked[1]?.[1] ?? 0) <= best - (input.clearWinnerGap ?? 0.12);
+  const close = ranked
+    .filter(([, score]) => clearWinner ? score === best : score >= best - margin)
+    .slice(0, clearWinner ? 1 : limit)
     .map(([family]) => family);
   return [...new Set([...close, ...unexamined])];
 }
