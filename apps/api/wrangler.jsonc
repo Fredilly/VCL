@@ -16,7 +16,7 @@
     // The Gemini 2.5 models have no Zero-Data-Retention endpoint on this account
     // (404 under zdr); the 3.x Flash-Lite line does, and costs a fraction of the
     // OpenAI models for the same comparison.
-    "OPENROUTER_MODEL": "google/gemini-3.5-flash-lite",
+    "OPENROUTER_MODEL": "google/gemini-2.5-flash-lite",
     // This model's similarity scale tops out around 0.82 on a genuine match
     // (measured across Bagholic clicks); 0.9 is unreachable and the family round
     // never narrows. Confidence stays at the 0.9 default.
@@ -44,7 +44,7 @@
     // gateway flag is enabled, requests use its provider-native endpoint and
     // preserve OpenRouter's explicit no-collection / ZDR routing controls.
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1/chat/completions",
-    "GEMINI_MODEL": "gemini-3.5-flash-lite",
+    "GEMINI_MODEL": "gemini-2.5-flash-lite",
     "BRAVE_ENABLED": "false",
     "VERIFIER_MAX_ATTEMPTS": "1",
     "COMMERCE_ELIGIBILITY_GATE": "1",
