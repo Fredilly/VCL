@@ -299,8 +299,10 @@ One signed paid pilot and three LOIs/repeat requests across creators, brands or
 sponsors. Pass: pilot paid, not promised.
 *Progress 2026-12-06:* three creators and three brands researched and qualified
 from public evidence, pilot offer and outreach templates drafted, one-page report
-template written. **No prospect contacted; no LOI or pilot.** Founder must approve
-target and sender before outreach.
+template written. Handbagholic one-page demo and pilot report built from the existing
+34-row roster (20 correct, zero wrong matches, failures shown); outreach rewritten
+outcome-first. **No prospect contacted; no LOI or pilot.** Founder must approve
+target, sender and price hypothesis before outreach.
 
 **Gate 5 — first revenue**
 One creator or brand paying, cost per creator under $10/month, minimal CSV
