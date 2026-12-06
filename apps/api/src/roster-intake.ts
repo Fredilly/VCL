@@ -3,7 +3,7 @@ import type { ProductCandidate, ProductQuery } from './commerce.js';
 import type { PartnerCatalogMetadata } from './partner-catalog.js';
 import type { RosterOfferInput } from './partner-learning.js';
 import {
-  brandFromHeadings, coloursContradict, coloursIn, familyAnchors, familyName, groupVariantId, isGroupVariantId, linkEvidence,
+  brandFromHeadings, coloursContradict, firstVideoUrl, coloursIn, familyAnchors, familyName, groupVariantId, isGroupVariantId, linkEvidence,
   looksLikeOutline, namesOtherProduct, parseOutline, plainListText, shortHash, sizesIn, variantLabel, type RejectedLink,
 } from './roster-outline.js';
 import { productType } from './verification-evidence.js';
@@ -756,6 +756,8 @@ export function parseRosterIntake(input: unknown, defaults: IntakeDefaults = {},
         const body = plan?.skipHeader ? lines.slice(lines.indexOf(firstLine) + 1) : lines;
         items = parseTextLines(body, warnings, plan?.delimiter);
       }
+      if (!items) throw new Error('Could not read a product list from this input');
+      if (!videoUrl) videoUrl = firstVideoUrl(text);
     }
   }
   if (!items) throw new Error('Could not read a product list from this input');

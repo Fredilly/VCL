@@ -301,6 +301,14 @@ export function variantLabel(note: string, heading: string, brand?: string | nul
   return { label: label ? sentenceCase(label).slice(0, 80) : null, remark };
 }
 
+/** First video URL anywhere in pasted text, including a "Video:" preamble line. */
+export function firstVideoUrl(text: string): string | null {
+  for (const raw of text.match(/https?:\/\/[^\s)<>\"']+/g) ?? []) {
+    try { if (VIDEO_HOSTS.test(new URL(raw).hostname)) return raw.replace(/[.,;:!?]+$/, ''); } catch { /* not a URL */ }
+  }
+  return null;
+}
+
 export function parseOutline(source: string, brand?: string | null): Outline {
   const lines = plainListText(source).split('\n');
   const warnings: string[] = [];

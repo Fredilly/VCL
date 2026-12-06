@@ -395,3 +395,10 @@ test('exports with unrecognised headers are read as free text instead of dropped
   assert.equal(items[1].sku, 'KHMA050113-001');
   assert.equal(items[1].object_type, 'cap');
 });
+test('a Video: preamble names the video even when the list parses flat', () => {
+  const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+  const { items, video_url } = intake.parseRosterIntake(`Video: ${url}\nZara haul\n1. Satin slip dress\nhttps://www.zara.com/us/en/satin-slip-dress-p00000000.html`, { brand: 'Zara' });
+  assert.equal(video_url, url);
+  assert.equal(items.length, 1);
+});
+
