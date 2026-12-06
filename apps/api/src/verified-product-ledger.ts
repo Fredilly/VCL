@@ -276,6 +276,8 @@ function observationKey(observation: VpmTrustedObservation): string {
   return `${bucket}:${evidence}`;
 }
 
+import { commitNeurons, neuronStatus, releaseNeurons, reserveNeurons, type NeuronDay, type NeuronStore } from './neuron-budget.js';
+
 export class VerifiedProductLedger {
   private readonly storage: {
     get<T = unknown>(key: string): Promise<T | undefined>;
@@ -376,6 +378,24 @@ export class VerifiedProductLedger {
   async fetch(request: Request): Promise<Response> {
     if (request.method !== 'POST') return Response.json({ error: 'Not found' }, { status: 404 });
     const path = new URL(request.url).pathname;
+
+    if (path === '/neuron/status' || path === '/neuron/reserve' || path === '/neuron/commit' || path === '/neuron/release') {
+      // Account-wide Workers AI accounting lives in this existing ledger; no new
+      // Durable Object or alarm. The Durable Object serialises the read/modify/write.
+      const store: NeuronStore = {
+        read: (day) => this.storage.get<NeuronDay>(`neuron:${day}`),
+        write: async (state) => { await this.storage.put(`neuron:${state.day}`, state); },
+      };
+      if (path === '/neuron/status') return Response.json(await neuronStatus(store));
+      const body = await request.json() as { neurons?: number; day?: string; reserved?: number; actual?: number; now?: number; target?: number };
+      if (path === '/neuron/reserve') {
+        const result = await reserveNeurons(store, { neurons: Number(body.neurons), now: body.now, target: body.target });
+        return Response.json(result, { status: result.ok ? 200 : 429 });
+      }
+      if (!body.day || !Number.isFinite(Number(body.reserved))) return Response.json({ error: 'day and reserved required' }, { status: 400 });
+      if (path === '/neuron/commit') return Response.json(await commitNeurons(store, { day: body.day, reserved: Number(body.reserved), actual: body.actual }));
+      return Response.json(await releaseNeurons(store, { day: body.day, reserved: Number(body.reserved) }));
+    }
 
     if (path === '/learning/asset-put') {
       const body = await request.json() as { key: string; image: CatalogImage; kind: string };
