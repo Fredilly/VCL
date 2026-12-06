@@ -8,7 +8,7 @@ This file records production-safe configuration by name only. Never commit secre
 
 - `VISION_PROVIDER=openrouter`
 - `OPENROUTER_MODEL=google/gemini-2.5-flash-lite`
-- `GEMINI_MODEL=gemini-3.5-flash-lite`
+- `GEMINI_MODEL=gemini-2.5-flash-lite`
 - `COMMERCE_ELIGIBILITY_GATE=1`
 - `EBAY_ENVIRONMENT=production`
 - `JEV_DECISION_ROUTER=true`
