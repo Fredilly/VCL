@@ -2551,11 +2551,13 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     }
     // Commit the whole reservation whether or not a usage report exists.
     await verifiedLedgerRequest(env, '/neuron/commit', { day: reservation.day, reserved: 1500, actual: 1500 }).catch(() => null);
+    const shaped = output as { response?: string; result?: { response?: string }; choices?: Array<{ message?: { content?: string } }>; usage?: unknown } | null;
     const text = typeof output === 'string' ? output
-      : (output as { response?: string; result?: { response?: string } })?.response
-        ?? (output as { result?: { response?: string } })?.result?.response ?? null;
+      : shaped?.response ?? shaped?.result?.response ?? shaped?.choices?.[0]?.message?.content ?? null;
     return jsonResponse({ model: body.model, task: body.task ?? null, latency_ms: Date.now() - started,
-      failure, text: typeof text === 'string' ? text.slice(0, 1200) : null, outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
+      failure, text: typeof text === 'string' ? text.slice(0, 2000) : null,
+      usage: shaped?.usage ?? null,
+      outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
       reserved_neurons: 1500, day: reservation.day });
   }
 
