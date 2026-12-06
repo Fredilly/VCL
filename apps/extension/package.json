@@ -1,11 +1,12 @@
 {
   "name": "@vcl/extension",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "wxt",
     "build": "wxt build",
+    "version:bump": "node ../../tools/extension-version.mjs --bump patch",
     "check": "tsc --noEmit"
   },
   "dependencies": {
