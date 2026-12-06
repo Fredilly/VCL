@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Handbagholic — what the viewer sees</title>
+<style>
+@page{size:A4;margin:13mm}*{box-sizing:border-box}body{margin:0;padding:0 16px;overflow-x:hidden;font:10.2pt/1.42 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#171719}
+.kicker{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:#8a6a2f;font-weight:700}
+h1{font-size:24pt;line-height:1.05;margin:5pt 0 4pt;letter-spacing:-.6pt}h2{font-size:9.4pt;text-transform:uppercase;letter-spacing:.1em;color:#6f6a60;margin:12pt 0 4pt}
+.sub{color:#5f5b54;margin:0 0 8pt}.rule{height:2px;background:#171719;margin:7pt 0 9pt}
+table{width:100%;border-collapse:collapse;font-size:9pt}th,td{text-align:left;padding:4pt;border-bottom:1px solid #ddd}th{font-size:7.8pt;text-transform:uppercase;letter-spacing:.05em;color:#6f6a60}
+.big{display:flex;gap:7pt;margin:8pt 0}.stat{flex:1;min-width:0;border:1px solid #ddd;border-radius:7pt;padding:7pt}.stat b{display:block;font-size:20pt;line-height:1}.stat span{font-size:7.2pt;text-transform:uppercase;color:#6f6a60;letter-spacing:.04em}
+.good b{color:#1f6b35}.bad b{color:#9b2f24}.warn b{color:#8a5a12}
+.note{border-left:3px solid #8a6a2f;background:#faf7f0;padding:6pt 8pt;font-size:8.6pt;margin:7pt 0}
+.two{display:flex;gap:14pt}.two>div{flex:1}ul{margin:3pt 0 0 13pt;padding:0}li{margin:2pt 0}
+.foot{border-top:1px solid #171719;margin-top:10pt;padding-top:5pt;font-size:7.8pt;color:#6f6a60;display:flex;justify-content:space-between}
+</style></head><body>
+<div class="kicker">For Handbagholic · not published</div>
+<h1>What a viewer sees on your video</h1>
+<p class="sub">“Top 10 Best Louis Vuitton Bags To Buy Right Now” · measured on 39 selections across 11 distinct frames</p>
+<div class="rule"></div>
+
+<div class="big">
+<div class="stat good"><b>20</b><span>correct retrievals</span></div>
+<div class="stat"><b>10</b><span>product families returned</span></div>
+<div class="stat bad"><b>0</b><span>wrong matches</span></div>
+<div class="stat"><b>0</b><span>“exact” claims</span></div>
+<div class="stat warn"><b>16</b><span>rows untested</span></div>
+</div>
+
+<h2>What the numbers actually mean</h2>
+<p style="font-size:9pt;margin:0 0 4pt">The 20 are <b>frame-level retrievals</b>, not 20 unique products: the same roster row can be returned on more than one frame. All 10 product families were returned at least once. Sixteen variant rows never appeared in a ground-truth frame, so they are not counted as successes. One variant — the cream Multipass — was not accepted because the reference image is the wrong material. There were no confidently wrong products.</p>
+
+<table><tr><th>Viewer outcome</th><th>What happened</th></tr>
+<tr><td>Right family, right row</td><td>Returned as a <b>similar</b> suggestion from your own list</td></tr>
+<tr><td>Wrong product</td><td>Never returned for another family</td></tr>
+<tr><td>Not in the list</td><td>No roster suggestion — the panel does not invent a product</td></tr>
+<tr><td>Size or colour unclear</td><td>Shows the likely options instead of pretending to know</td></tr></table>
+
+<h2>What is deliberately missing</h2>
+<div class="note"><b>No “exact” labels.</b> Every correct result is a similar suggestion today. Exact is reserved for evidence strong enough to survive the trust rule; this video did not reach it. <b>No viewer click or sales numbers</b> are shown because the tool has not run live on your channel yet — that is what the pilot measures.</div>
+
+<h2>The pilot, in one sentence</h2>
+<p style="margin:0">One existing video, your existing product list, no new filming and no channel changes. You see which items resolve, which do not, and what viewers click on your current affiliate links; then you decide whether it is worth continuing.</p>
+
+<div class="foot"><div>Prepared for Steph Turton · not published</div><div>Measured 3 December 2026 · 39 selections · 11 distinct frames</div></div>
+</body></html>
