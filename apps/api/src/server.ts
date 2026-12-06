@@ -2566,12 +2566,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       failure, text: typeof text === 'string' ? text.slice(0, 2000) : null,
       usage: shaped?.usage ?? null,
       outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
-<<<<<<< Updated upstream
-      reserved_neurons: 1500, committed_neurons: actual, day: reservation.day });
-=======
       raw: output && typeof output === 'object' ? JSON.stringify(output).slice(0, 2000) : null,
-      reserved_neurons: 1500, day: reservation.day });
->>>>>>> Stashed changes
+      reserved_neurons: 1500, committed_neurons: actual, day: reservation.day });
   }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
