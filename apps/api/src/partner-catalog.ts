@@ -104,6 +104,7 @@ export function extractPartnerCatalogMetadata(html: string, sourceUrl: string): 
   // collapse duplicate Product nodes that describe the same offer.
   const sourcePath = new URL(source).pathname;
   const pathMatches = rows.filter(row => row.urls.some(url => {
+    if (!url) return false;
     try { return new URL(url).pathname === sourcePath; } catch { return false; }
   }));
   const eligible = matches.length ? matches : !hasSelector && pathMatches.length ? pathMatches : [];
