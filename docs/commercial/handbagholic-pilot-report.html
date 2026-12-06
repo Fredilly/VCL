@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Handbagholic — pilot coverage report</title>
+<style>
+@page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font:9.4pt/1.34 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#161618}
+.kicker{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:#8a6a2f;font-weight:700}
+h1{font-size:22pt;line-height:1.02;margin:4pt 0 3pt;letter-spacing:-.7pt}h2{font-size:9pt;text-transform:uppercase;letter-spacing:.1em;color:#6f6a60;margin:9pt 0 4pt}
+.sub{color:#5f5b54;margin:0 0 10pt}.rule{height:2px;background:#161618;margin:6pt 0 7pt}
+table{width:100%;border-collapse:collapse;font-size:8.7pt}th,td{text-align:left;padding:3.2pt 3pt;border-bottom:1px solid #ddd}th{font-size:8pt;text-transform:uppercase;letter-spacing:.06em;color:#6f6a60}
+.big{display:flex;gap:6pt;margin:7pt 0}.stat{flex:1;border:1px solid #ddd;border-radius:7pt;padding:6pt}.stat b{display:block;font-size:18pt;line-height:1}.stat span{font-size:7.5pt;text-transform:uppercase;color:#6f6a60;letter-spacing:.05em}
+.good b{color:#1f6b35}.bad b{color:#9b2f24}.warn b{color:#8a5a12}
+.note{border-left:3px solid #8a6a2f;background:#faf7f0;padding:5pt 7pt;font-size:8.6pt;margin:6pt 0}
+.two{display:flex;gap:14pt}.two>div{flex:1}ul{margin:4pt 0 0 14pt;padding:0}li{margin:2pt 0}
+.foot{border-top:1px solid #161618;margin-top:8pt;padding-top:5pt;font-size:8pt;color:#6f6a60;display:flex;justify-content:space-between}
+</style></head><body>
+<div class="kicker">Pilot coverage report · Handbagholic</div>
+<h1>20 products resolved correctly.<br>Zero wrong matches.</h1>
+<p class="sub">“Top 10 Best Louis Vuitton Bags To Buy Right Now” · measured 3 December 2026 · 39 frames · 34 eligible roster rows</p>
+<div class="rule"></div>
+
+<div class="big">
+<div class="stat good"><b>20</b><span>correct retrievals</span></div>
+<div class="stat"><b>34</b><span>eligible roster rows</span></div>
+<div class="stat bad"><b>0</b><span>wrong matches</span></div>
+<div class="stat warn"><b>0</b><span>false “exact”</span></div>
+<div class="stat"><b>16</b><span>untested, not counted</span></div>
+</div>
+
+<h2>Coverage</h2><p style="font-size:8.4pt;color:#6f6a60;margin:0 0 3pt">Row counts are not mutually exclusive: 16 rows never appeared in a ground-truth frame.</p>
+<table><tr><th>Result</th><th>Count</th><th>Meaning</th></tr>
+<tr><td>Correct product, SIMILAR</td><td>20</td><td>Right roster row returned through a narrowed or budgeted match</td></tr>
+<tr><td>Correct product, EXACT</td><td>0</td><td>No crop carried enough evidence to survive the exact-identity gate</td></tr>
+<tr><td>Wrong product</td><td>0</td><td>No roster row was returned for the wrong family</td></tr>
+<tr><td>Variant miss</td><td>1</td><td>Cream Multipass: reference image is plain leather, not the cream canvas on screen</td></tr>
+<tr><td>Untested</td><td>16</td><td>Never appeared in a ground-truth frame; excluded from success claims</td></tr></table>
+
+<h2>What the failures look like</h2>
+<div class="two"><div>
+<ul>
+<li><b>Cream Multipass (0.40):</b> the roster image is the wrong material, so the panel declines instead of showing a different bag.</li>
+<li><b>Pochette Metis (out of roster):</b> zero roster suggestions. An earlier version guessed a Trunkie; the trust rule now refuses when no family clears 0.8.</li>
+<li><b>Yellow Speedy:</b> both 25 and 40 score 0.95; both are shown, size is explicitly unresolved.</li>
+</ul></div><div>
+<div class="note"><b>Why this matters:</b> the failure mode a creator fears is a confident wrong product. On this video there were none. The cost of that safety is that every correct result says SIMILAR today, not EXACT.</div>
+</div></div>
+
+<h2>Pilot economics (measured, not projected)</h2>
+<table><tr><th>Item</th><th>Measured</th></tr>
+<tr><td>Inference per coverage run</td><td>$0.013–$0.057; acceptance cycle $0.54</td></tr>
+<tr><td>Latency per click</td><td>30–48 s end to end; candidate comparison dominates</td></tr>
+<tr><td>Viewer clicks / conversions</td><td><b>Not measured yet.</b> No analytics are promised until a live, instrumented pilot.</td></tr>
+<tr><td>Proposed price (hypothesis)</td><td>$149/month or $49/video after a free pilot; not a commitment</td></tr></table>
+
+<h2>The free pilot</h2>
+<div class="two"><div><b>One video, 30 days.</b><ul><li>Use your existing list and image URLs: no channel changes.</li><li>Live panel plus a one-page report on coverage, failed frames and inference cost.</li><li>Instrumented clicks only if you approve tracking.</li></ul></div><div><b>Success test, agreed first.</b><ul><li>At least 60% of supplied SKUs resolve.</li><li>Zero confidently wrong products.</li><li>You decide after seeing real usage whether it is worth $49/video or $149/month.</li></ul></div></div>
+
+<div class="foot"><div>Prepared for Steph Turton · not published · no viewer data yet</div><div>Sources: roster n9u8ynhBdSo; 39 captured frames; production decision records</div></div>
+</body></html>
