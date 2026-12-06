@@ -22,8 +22,8 @@ const base = process.env.SCOOP_API_URL ?? 'https://api.vcl.article6.org';
 
 const budget = await fetch(`${base}/admin/ai-budget`, { headers: { 'x-scoop-diag-token': token } }).then((r) => r.json());
 console.log('budget before:', JSON.stringify(budget));
-if (typeof budget?.remaining !== 'number' || budget.remaining < 1500) {
-  console.error('Refusing: fewer than 1,500 neurons remain in the target budget.');
+if (typeof budget?.remaining !== 'number' || budget.remaining < 500) {
+  console.error('Refusing: fewer than 500 neurons remain in the target budget.');
   process.exit(2);
 }
 

@@ -2534,13 +2534,13 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       return jsonResponse({ error: 'image data URL required (under 700k chars)' }, 400);
     }
     const prompt = String(body.prompt ?? '').slice(0, 2000) || 'Describe this product crop as JSON: category, subcategory, brand, model, color, material, visible_text, confidence.';
-    const reservation = await verifiedLedgerRequest<{ ok: boolean; day: string; reserved: number; remaining: number; reason?: string }>(env, '/neuron/reserve', { neurons: 1500 });
+    const reservation = await verifiedLedgerRequest<{ ok: boolean; day: string; reserved: number; remaining: number; reason?: string }>(env, '/neuron/reserve', { neurons: 500 });
     if (!reservation?.ok) return jsonResponse({ error: 'Neuron budget exhausted', ...reservation }, 429);
     const started = Date.now();
     let output: unknown = null; let failure: string | null = null;
     try {
       const input = body.model === '@cf/moondream/moondream3.1-9B-A2B'
-        ? { query: 'query', image: body.image, question: prompt, reasoning: false, max_tokens: 256 }
+        ? { task: 'query', image: body.image, question: prompt, reasoning: false, max_tokens: 256 }
         : body.model === '@cf/meta/llama-3.2-11b-vision-instruct'
           ? { prompt, image: Array.from(Uint8Array.from(atob(body.image.split(',')[1]), (c) => c.charCodeAt(0))), max_tokens: 256 }
           : { messages: [{ role: 'user', content: [
@@ -2555,7 +2555,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     // Reconcile only when the provider reports neurons; otherwise commit the whole
     // reservation. A timeout or missing usage is never treated as free.
     const reported = Number((output as { usage?: { neurons?: number } } | null)?.usage?.neurons);
-    const actual = Number.isFinite(reported) && reported >= 0 ? Math.min(1500, Math.ceil(reported)) : 1500;
+    const actual = Number.isFinite(reported) && reported >= 0 ? Math.min(500, Math.ceil(reported)) : 500;
     await verifiedLedgerRequest(env, '/neuron/commit', { day: reservation.day, reserved: 1500, actual }).catch(() => null);
     const shaped = output as { response?: string; result?: { response?: string }; choices?: Array<{ message?: { content?: string } }>; usage?: unknown } | null;
     const text = typeof output === 'string' ? output
@@ -2567,7 +2567,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       usage: shaped?.usage ?? null,
       outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
       raw: output && typeof output === 'object' ? JSON.stringify(output).slice(0, 2000) : null,
-      reserved_neurons: 1500, committed_neurons: actual, day: reservation.day });
+      reserved_neurons: 500, committed_neurons: actual, day: reservation.day });
   }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
