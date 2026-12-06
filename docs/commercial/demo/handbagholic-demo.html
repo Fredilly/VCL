@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Handbagholic — product resolution demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d0d0f;color:#f4f1ea;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.page{max-width:1040px;margin:0 auto;padding:56px 48px 44px}
+.kicker{letter-spacing:.18em;text-transform:uppercase;font-size:11px;color:#c8a96b;font-weight:700}
+h1{font-size:46px;line-height:1.05;margin:14px 0 12px;font-weight:650;letter-spacing:-1.5px}
+.lede{font-size:18px;color:#b9b4a9;max-width:760px;margin:0 0 32px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:30px 0 34px}
+.stat{background:#17171b;border:1px solid #2a2a30;border-radius:14px;padding:20px}
+.stat b{display:block;font-size:38px;letter-spacing:-1px;line-height:1}
+.stat span{display:block;color:#a8a297;font-size:12px;margin-top:8px;text-transform:uppercase;letter-spacing:.06em}
+.good b{color:#9ed3a5}.warn b{color:#e0b36a}.bad b{color:#e58b7d}
+h2{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#8f897e;margin:34px 0 14px;font-weight:700}
+.cases{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.case{background:#151519;border:1px solid #2a2a30;border-radius:14px;padding:18px;display:flex;gap:16px}
+.case img{width:104px;height:104px;object-fit:cover;border-radius:10px;background:#222}
+.case h3{margin:0 0 4px;font-size:17px}.case p{margin:0;color:#aaa499;font-size:13px}
+.score{font-size:12px;font-weight:700;letter-spacing:.04em;margin-top:8px;display:inline-block;padding:3px 8px;border-radius:99px}
+.s-sim{background:#1d3524;color:#9ed3a5}.s-no{background:#3a2320;color:#e58b7d}.s-amb{background:#3a301d;color:#e0b36a}
+.note{background:#141416;border-left:3px solid #c8a96b;padding:14px 18px;color:#b9b4a9;font-size:14px;margin:26px 0}
+.foot{display:flex;justify-content:space-between;gap:20px;border-top:1px solid #2a2a30;margin-top:34px;padding-top:18px;color:#7f7a70;font-size:12px}
+.cta{color:#f4f1ea;font-weight:600}
+@media(max-width:800px){.page{padding:32px 20px}.grid{grid-template-columns:1fr 1fr}.cases{grid-template-columns:1fr}h1{font-size:34px}}
+</style></head><body><div class="page">
+<div class="kicker">Handbagholic · “Top 10 Best Louis Vuitton Bags To Buy Right Now”</div>
+<h1>20 products resolved correctly.<br>Zero wrong matches.</h1>
+<p class="lede">A viewer taps the bag on screen. The panel shows the product from your own list — or nothing when the image isn’t strong enough to justify a match. This is the measured result on your video, including what failed.</p>
+
+<div class="grid">
+<div class="stat good"><b>20</b><span>correctly retrieved</span></div>
+<div class="stat"><b>34</b><span>eligible roster rows</span></div>
+<div class="stat bad"><b>0</b><span>wrong matches</span></div>
+<div class="stat warn"><b>0</b><span>false “exact”</span></div>
+</div>
+
+<h2>What a correct result looks like</h2>
+<div class="cases">
+<div class="case"><img src="carryall.jpg" alt="CarryAll frame"><div><h3>CarryAll Monogram</h3><p>Frame 352,871 ms. Your roster row, not a lookalike.</p><span class="score s-sim">SIMILAR · 0.98</span></div></div>
+<div class="case"><img src="side-trunk.jpg" alt="Side Trunk frame"><div><h3>Side Trunk MM</h3><p>Frame 300,000 ms. Correct family and size; colourway shown as a suggestion.</p><span class="score s-sim">SIMILAR · 0.95–0.96</span></div></div>
+</div>
+
+<h2>What it refuses to do — and why that matters</h2>
+<div class="cases">
+<div class="case"><div><h3>Cream Multipass</h3><p>Scored 0.40. The roster’s reference image is plain leather, not the cream canvas on screen. The panel declines rather than substitutes a different bag.</p><span class="score s-no">NOT ACCEPTED</span></div></div>
+<div class="case"><div><h3>Pochette Metis — not in roster</h3><p>0 roster suggestions. Earlier versions guessed a Trunkie; the trust rule now returns nothing when no family is identified.</p><span class="score s-no">NO MATCH</span></div></div>
+<div class="case"><div><h3>Yellow Speedy</h3><p>Both sizes score 0.95. It shows both as similar and does not pretend to know which size is on screen.</p><span class="score s-amb">VARIANT UNRESOLVED</span></div></div>
+<div class="case"><div><h3>16 products</h3><p>Never appear in a ground-truth frame, so they are untested — not counted as successes.</p><span class="score s-amb">UNTESTED</span></div></div>
+</div>
+
+<div class="note"><b>No “exact” claims.</b> Row counts are not mutually exclusive: 16 rows never appeared in a ground-truth frame.  Every correct result is shown as SIMILAR today. EXACT is reserved for evidence strong enough to survive the trust gate; no run on this video has earned it. There is also <b>no viewer click or conversion data yet</b> — that is what a live pilot would measure.</div>
+
+<div class="foot"><div><span class="cta">One video. Your list. One page of results.</span><br>Measured 2026-12-03 · 39 frames · production verifier</div><div>Prepared for Steph Turton<br>Not published</div></div>
+</div></body></html>
