@@ -2521,7 +2521,42 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       }
       const url = new URL(request.url);
       const limit = Number(url.searchParams.get('limit') ?? '40');
-      const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? limit : 40);
+      const decisions = await fetchDecisionRecords(env, Number.isFinite(limit) ? Math.min(100, Math.max(1, limit)) : 40);
+      if (url.searchParams.get('summary') === '1') {
+        const byState: Record<string, number> = {};
+        const byContent: Record<string, number> = {};
+        const byFailure: Record<string, number> = {};
+        let cost = 0, compared = 0, latency = 0, feedback = 0, earliest: string | null = null, latest: string | null = null;
+        for (const row of decisions) {
+          const state = String(row.state ?? 'UNKNOWN'); byState[state] = (byState[state] ?? 0) + 1;
+          const ref = String(row.content_ref ?? 'unknown'); byContent[ref] = (byContent[ref] ?? 0) + 1;
+          cost += Number(row.verification_cost_usd ?? 0) || 0;
+          latency += Number(row.latency_ms ?? 0) || 0;
+          feedback += Number(row.feedback_count ?? 0) || 0;
+          const created = typeof row.created_at === 'string' ? row.created_at : null;
+          if (created && (!earliest || created < earliest)) earliest = created;
+          if (created && (!latest || created > latest)) latest = created;
+          try {
+            const decision = JSON.parse(String(row.decision_json ?? '{}')) as Record<string, unknown>;
+            const reason = String(decision.reason ?? 'unknown'); byFailure[reason] = (byFailure[reason] ?? 0) + 1;
+            compared += Number(decision.compared ?? 0) || 0;
+          } catch { byFailure.unparseable = (byFailure.unparseable ?? 0) + 1; }
+        }
+        return jsonResponse({
+          summary: {
+            decisions: decisions.length,
+            distinct_events: new Set(decisions.map((row) => row.event_id)).size,
+            states: byState, content_refs: byContent, failure_reasons: byFailure,
+            verification_cost_usd: Number(cost.toFixed(6)), comparisons: compared,
+            feedback_count: feedback, average_latency_ms: decisions.length ? Math.round(latency / decisions.length) : 0,
+            earliest_decision: earliest, latest_decision: latest,
+            distinct_installs: null,
+            install_attribution: 'not_recorded',
+            note: 'Decision records do not store an install id; they cannot distinguish founder/internal tests from Store users. Commercial clicks are logs only, not decision records.',
+          },
+          decisions,
+        });
+      }
       return jsonResponse({ count: decisions.length, decisions });
     }
 
