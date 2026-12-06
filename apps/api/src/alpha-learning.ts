@@ -12,6 +12,8 @@ import {
 export type AlphaLearningTelemetry = {
   event_id: string;
   session_id: string;
+  /** SHA-256 of the install id; never the raw id. */
+  install_hash?: string;
 };
 
 export async function persistAlphaLearning(input: {
@@ -82,6 +84,7 @@ export async function persistAlphaLearning(input: {
       commerce_calls: calls,
       verified_canonical_key: input.verified_canonical_key ?? null,
       decision: input.routing ? { product_memory_evidence: input.decision ?? null, routing: input.routing } : input.decision,
+      install_hash: input.telemetry.install_hash ?? null,
       created_at: createdAt,
     }),
     ...input.products.map((product) => persistFeedbackContext(input.env, {
