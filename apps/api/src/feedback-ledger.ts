@@ -417,6 +417,7 @@ export class FeedbackLedger {
         commerce_calls_json TEXT NOT NULL,
         verified_canonical_key TEXT,
         decision_json TEXT,
+        install_hash TEXT,
         created_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS autonomous_hourly (
