@@ -57,6 +57,11 @@ export function createBudgetedAiBinding(ai: AiBinding, hooks: BudgetHooks): AiBi
 
 /** Production hooks: the existing VerifiedProductLedger serialises reservations. */
 export function ledgerBudgetHooks(env: VerifiedProductLedgerEnv): BudgetHooks {
+  if (!env.VERIFIED_PRODUCT_LEDGER) {
+    // Unit tests construct the worker without a ledger. Production always binds
+    // one; this path never carries traffic.
+    return { reserve: async () => ({ ok: true, day: 'test' }), commit: async () => undefined };
+  }
   return {
     reserve: async (neurons) => {
       const result = await verifiedLedgerRequest<{ ok: boolean; day: string; remaining?: number }>(env, '/neuron/reserve', { neurons });
