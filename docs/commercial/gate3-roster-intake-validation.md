@@ -41,6 +41,18 @@ Bagholic-specific one.
 - Fixtures use public product names and plausible seller URLs, not claims about
   current price or stock.
 
+## Live-resolution attempt (zero inference)
+
+- **Apple iPhone 16 Pro** — page reachable; no machine-readable availability or
+  reference image, so the row stayed `NEEDS_REVIEW` with "apple.com did not
+  confirm availability".
+- **Strathberry** — product/collection pages returned a bot-verification wall, so
+  no offer or image could be read.
+
+This is a genuine constraint, not a parser defect: generic seller pages are not a
+reliable intake source. A partner product feed (CJ/Impact/Awin) or direct image
+URLs supplied with the list are the workable path. Do not scrape around a WAF.
+
 ## Next Gate 3 task
 
 Run `--local` on one footwear, one apparel and one electronics list with reachable
