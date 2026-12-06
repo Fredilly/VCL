@@ -46,6 +46,7 @@ import { fetchPartnerCatalogMetadata } from './partner-catalog.js';
 import { fetchCatalogImage } from './candidate-images.js';
 import { preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
 import { verifiedLedgerRequest } from './verified-product-ledger.js';
+import { preserveTrackingParams } from './affiliate-url.js';
 import { createBudgetedAiBinding, ledgerBudgetHooks, reservationFor } from './ai-budget.js';
 import { rosterFallbackDescription, rosterFallbackRetrievalDescription, rosterVerifierDescription } from './roster-fallback.js';
 import { scopedPartnerRosterCandidates, supersededProductIds, verifiedRosterCanonicalRowsForContent, withoutSuperseded } from './partner-roster.js';
@@ -2663,7 +2664,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           if (!objectType) return jsonResponse({ error: 'Producer mapping needs object_type' }, 400);
 
           const sourceMetadata = await fetchProductPageMetadata(destinationInput);
-          const destination = (sourceMetadata.canonical_url || destinationInput).slice(0, 1200);
+          const destination = (sourceMetadata.canonical_url ? preserveTrackingParams(sourceMetadata.canonical_url, destinationInput) : destinationInput).slice(0, 1200);
           const suppliedSku = typeof body.product_id === 'string' && body.product_id.trim()
             ? body.product_id.trim()
             : typeof body.sku === 'string' ? body.sku.trim() : '';
@@ -2739,7 +2740,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         // canonical product metadata instead of scraping the merchant page every time.
         // Source-page metadata wins; supplied fields remain a graceful fallback.
         const sourceMetadata = await fetchProductPageMetadata(destinationInput);
-        const destination = (sourceMetadata.canonical_url || destinationInput).slice(0, 1200);
+        const destination = (sourceMetadata.canonical_url ? preserveTrackingParams(sourceMetadata.canonical_url, destinationInput) : destinationInput).slice(0, 1200);
         const suppliedProductId = typeof product.model === 'string' && product.model.trim()
           ? product.model.trim()
           : typeof product.id === 'string' ? product.id.trim() : '';
