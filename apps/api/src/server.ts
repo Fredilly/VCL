@@ -3510,7 +3510,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           sameVideoReuse = reusedEvidence;
         }
       }
-      if (!verifiedMapping && !outsideRosterBrand && (durableMappings.length || partnerCanonicalRows.length)) {
+      if (!verifiedMapping && (durableMappings.length || partnerCanonicalRows.length)) {
         const canonicalMappings = durableMappings.filter((mapping) => Boolean(mapping.canonical_key));
         const durableCanonicalRows = (await Promise.all(canonicalMappings.map(async (mapping) => {
           const identity = mapping.canonical_key
@@ -3562,18 +3562,27 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           }
         }
 
-        sameVideoVisualCheck = await confirmSameVideoReuseWithImage(
-          env,
-          description,
-          context,
-          sourceImage,
-          canonicalRows,
-          ledger,
-          // wrangler rewrites the request URL to the configured route, so the host
-          // the client used is not necessarily the host this worker answers for.
-          // The reference origin, when set, is the one that serves the images.
-          env.REFERENCE_ORIGIN ? new URL(env.REFERENCE_ORIGIN).host : new URL(request.url).host,
-        );
+        const skipRosterVisual = Boolean(env.DECISION_ROUTER_MODE === 'on' && outsideRosterBrand
+          && decisionRoute?.choice == null);
+        if (skipRosterVisual) {
+          // A brand outside the roster plus a high-confidence NONE means there
+          // is nothing useful to compare. Keep the roster out of the commerce
+          // query as well; this is the LV/Chanel open-world path.
+          canonicalRows = [];
+        } else {
+          sameVideoVisualCheck = await confirmSameVideoReuseWithImage(
+            env,
+            description,
+            context,
+            sourceImage,
+            canonicalRows,
+            ledger,
+            // wrangler rewrites the request URL to the configured route, so the host
+            // the client used is not necessarily the host this worker answers for.
+            // The reference origin, when set, is the one that serves the images.
+            env.REFERENCE_ORIGIN ? new URL(env.REFERENCE_ORIGIN).host : new URL(request.url).host,
+          );
+        }
         sameVideoReuse = sameVideoVisualCheck.decision;
         if (sameVideoReuse.mapping) {
           verifiedMapping = sameVideoReuse.mapping;
