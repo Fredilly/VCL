@@ -2949,13 +2949,19 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (timestamp !== undefined && (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp < 0)) return jsonResponse({ error: 'Invalid primary timestamp' }, 400);
       const scoopEventId = typeof record.event_id === 'string' ? record.event_id.slice(0, 120) : '';
       const scoopInstallId = request.headers.get('x-scoop-install-id') ?? '';
+      const budgetDay = new Date().toISOString().slice(0, 10);
+      let budgetEventId = '';
       if (scoopInstallId) {
-        const budgetEventId = scoopEventId || crypto.randomUUID();
+        budgetEventId = scoopEventId || crypto.randomUUID();
         const pilot = env.ALPHA_PILOT_MODE === 'true';
+        // Localization is a cheap preflight, not a full Scoop. Reserving the
+        // full verifier cost here leaked budget on every locate call.
+        const maxCostUsd = path === '/locate-selection' ? 0.01
+          : Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.12;
         const quota = await startAlphaScoop(env, {
-          installId: scoopInstallId, eventId: budgetEventId, day: new Date().toISOString().slice(0, 10),
+          installId: scoopInstallId, eventId: budgetEventId, day: budgetDay,
           limit: pilot ? (Number(env.ALPHA_DAILY_SCOOP_LIMIT ?? '') || 3) : 100000,
-          maxCostUsd: Number(env.ALPHA_MAX_SCOOP_COST_USD ?? '') || 0.12,
+          maxCostUsd,
           budgetUsd: Number(env.GLOBAL_INFERENCE_BUDGET_USD ?? '') || 0.5,
           lifetimeBudgetUsd: Number(env.GLOBAL_INFERENCE_LIFETIME_BUDGET_USD ?? '') || 1.0,
         });
@@ -3055,9 +3061,16 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (point && path === '/locate-selection') {
         try {
           const localized = await tryVision((provider) => provider.locateSelection(dataUrl, record.focusDataUrl as string, point));
+          if (scoopInstallId && budgetEventId) {
+            const actual = Math.max(0.0005, Number((localized as { provider_usage?: { cost_usd?: number } }).provider_usage?.cost_usd ?? 0));
+            await finishAlphaScoop(env, { installId: scoopInstallId, eventId: budgetEventId, day: budgetDay, actualCostUsd: actual }).catch(() => false);
+          }
           return jsonResponse({ ...(localized as object), vision_routing: visionRouting });
         }
         catch (error) {
+          if (scoopInstallId && budgetEventId) {
+            await finishAlphaScoop(env, { installId: scoopInstallId, eventId: budgetEventId, day: budgetDay, actualCostUsd: 0.0005 }).catch(() => false);
+          }
           const reason = error instanceof TargetLocalizationError ? error.reason : error instanceof VisionProviderError ? error.reason : 'localization_unavailable';
           recordFailureState('localization', String(reason), true);
           return jsonResponse({ error: 'Could not isolate the clicked object. Adjust the crop and try again.', reason, failure_state: 'UNSUPPORTED_SELECTION', retryable: true, vision_routing: visionRouting }, 422);
