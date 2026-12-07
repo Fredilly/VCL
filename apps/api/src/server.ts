@@ -3499,7 +3499,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // A grounded brand the roster does not contain is an open-world item. Running
       // ten irrelevant roster comparisons only delays the commerce query (the LV
       // Pochette case spent ~34s doing exactly that).
-      const outsideRosterBrand = Boolean(detectedBrand && !rosterBrands.has(detectedBrand));
+      const outsideRosterBrand = Boolean(env.DECISION_ROUTER_MODE === 'on' && detectedBrand && !rosterBrands.has(detectedBrand));
       const rosterRevision = shortHash(canonicalRows.map((row) => row.identity.canonical_key).sort().join('|'));
       // A verified observation for this exact crop and roster revision answers
       // without re-comparing every candidate. Anything else is a miss.
