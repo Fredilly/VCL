@@ -19,7 +19,7 @@ test('server config initially preserves all bundled jokes including Dario', () =
   h.apply(config);
   const rotation = h.rotation();
   assert.equal(new Set(rotation).size, rotation.length);
-  assert.ok(Math.abs(rotation.filter(line => /\\bfound\\b/i.test(line)).length / rotation.length - 0.05) < 0.01);
+  assert.ok(Math.abs(rotation.filter(line => /\bfound\b/i.test(line)).length / rotation.length - 0.05) < 0.01);
 });
 test('remote text and discovery frequency apply without losing last valid configuration', () => {
   const h = harness();
