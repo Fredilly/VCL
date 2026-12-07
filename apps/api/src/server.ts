@@ -1,3 +1,4 @@
+import uiConfig from './ui-config.json' with { type: 'json' };
 import { GeminiVisionProvider, VisionProviderError } from './gemini-vision.js';
 import { GroqVisionProvider } from './groq-vision.js';
 import { CloudflareVisionProvider, type CloudflareVisionBinding } from './cloudflare-vision.js';
@@ -2415,9 +2416,9 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
   }
   if (request.method === 'GET' && path === '/alpha/status') {
-    if (!alphaInviteRequired(env)) return jsonResponse({ required: false, active: true });
+    if (!alphaInviteRequired(env)) return jsonResponse({ required: false, active: true, ui_config: uiConfig });
     const active = await authorizeAlphaRequest(env, request);
-    return jsonResponse({ required: true, active });
+    return jsonResponse({ required: true, active, ui_config: uiConfig });
   }
   if (request.method === 'GET' && path === '/admin/status') {
     return jsonResponse(await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? ''));

@@ -203,6 +203,21 @@ const SEARCHING_QUIPS = [
   "The sloth is considering express shipping…",
 ] as const;
 
+let remoteLoadingConfig: { remarks: string[]; discoveryPercent: number } | undefined;
+
+function applyLoadingConfig(value: unknown) {
+  if (!value || typeof value !== 'object') return;
+  const config = value as Record<string, unknown>;
+  if (config.version !== 1 || !Array.isArray(config.loading_remarks) ||
+      config.loading_remarks.length < 10 || config.loading_remarks.length > 500 ||
+      !config.loading_remarks.every((line: unknown) => typeof line === 'string' && line.trim().length > 0 && line.length <= 140) ||
+      typeof config.discovery_percent !== 'number' || !Number.isInteger(config.discovery_percent) ||
+      config.discovery_percent < 0 || config.discovery_percent > 20) return;
+  const remarks = [...new Set<string>(config.loading_remarks)];
+  if (remarks.length < 10 || !remarks.some(line => !/\bfound\b/i.test(line))) return;
+  remoteLoadingConfig = { remarks, discoveryPercent: config.discovery_percent };
+}
+
 function shuffledSearchingQuips(previous?: string) {
   const shuffle = <T,>(items: T[]): T[] => {
     for (let index = items.length - 1; index > 0; index--) {
@@ -212,9 +227,11 @@ function shuffledSearchingQuips(previous?: string) {
     return items;
   };
   // Preserve legacy lines, but give "X found Y" roughly 5% of the rotation.
-  const regular = shuffle(SEARCHING_QUIPS.filter(quip => !/\bfound\b/i.test(quip)));
-  const discoveries = shuffle(SEARCHING_QUIPS.filter(quip => /\bfound\b/i.test(quip)));
-  const quips = shuffle<string>([...regular, ...discoveries.slice(0, Math.round(regular.length / 19))]);
+  const pool = remoteLoadingConfig?.remarks ?? SEARCHING_QUIPS;
+  const percent = remoteLoadingConfig?.discoveryPercent ?? 5;
+  const regular = shuffle(pool.filter(quip => !/\bfound\b/i.test(quip)));
+  const discoveries = shuffle(pool.filter(quip => /\bfound\b/i.test(quip)));
+  const quips = shuffle<string>([...regular, ...discoveries.slice(0, Math.round(regular.length * percent / (100 - percent)))]);
   if (quips.length > 1 && quips[0] === previous) {
     [quips[0], quips[1]] = [quips[1]!, quips[0]!];
   }
@@ -1156,6 +1173,7 @@ function showOverlay() {
 
 async function ensureAlphaAccess(): Promise<boolean> {
   const status = await browser.runtime.sendMessage({ type: 'VCL_ALPHA_STATUS' }).catch(() => ({ required: true, active: false }));
+  applyLoadingConfig(status && 'ui_config' in status ? status.ui_config : undefined);
   if (!status?.required || status?.active) return true;
   const token = window.prompt('Paste your personal Scoop alpha invite code');
   if (!token?.trim()) return false;
