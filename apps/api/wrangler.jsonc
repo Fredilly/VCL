@@ -17,6 +17,9 @@
     "ALPHA_PILOT_BUDGET_USD": "0.50",
     "GLOBAL_INFERENCE_BUDGET_USD": "0.50",
     "GLOBAL_INFERENCE_LIFETIME_BUDGET_USD": "1.00",
+    "DECISION_ROUTER_MODE": "shadow",
+    "DECISION_ROUTER_TOP_K": "3",
+    "DECISION_ROUTER_MIN_CONFIDENCE": "0.55",
     "ALPHA_PILOT_MODE": "false",
     "ALPHA_MAX_SCOOP_COST_USD": "0.12",
     // The Gemini 2.5 models have no Zero-Data-Retention endpoint on this account

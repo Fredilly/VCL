@@ -49,6 +49,7 @@ import { preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cache
 import { verifiedLedgerRequest } from './verified-product-ledger.js';
 import { preserveTrackingParams } from './affiliate-url.js';
 import { createBudgetedAiBinding, ledgerBudgetHooks, reservationFor } from './ai-budget.js';
+import { routeRosterWithDecision, type DecisionRoute } from './decision-router.js';
 import { rosterFallbackDescription, rosterFallbackRetrievalDescription, rosterVerifierDescription } from './roster-fallback.js';
 import { scopedPartnerRosterCandidates, supersededProductIds, verifiedRosterCanonicalRowsForContent, withoutSuperseded } from './partner-roster.js';
 import { isVideoLocalIdentity } from './canonical-product-memory.js';
@@ -124,6 +125,10 @@ export interface Env {
   ALPHA_PILOT_BUDGET_USD?: string;
   GLOBAL_INFERENCE_BUDGET_USD?: string;
   GLOBAL_INFERENCE_LIFETIME_BUDGET_USD?: string;
+  DECISION_ROUTER_MODE?: string;
+  DECISION_ROUTER_TOP_K?: string;
+  DECISION_ROUTER_MIN_CONFIDENCE?: string;
+  DECISION_ROUTER_TIMEOUT_MS?: string;
   ALPHA_MAX_SCOOP_COST_USD?: string;
   ALPHA_PILOT_MODE?: string;
   VERIFIED_PRODUCT_LEDGER?: VerifiedProductLedgerNamespaceLike;
@@ -3444,6 +3449,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         description,
       });
       if (verifiedMapping?.scope === 'time_window' && verifiedMapping.provenance !== 'test_fixture') verifiedMapping = null;
+      let decisionRoute: DecisionRoute | null = null;
       let sameVideoReuse: SameVideoReuseDecision = {
         mapping: null,
         canonical_key: null,
@@ -3509,6 +3515,45 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         canonicalRows = scopedPartnerRosterCandidates({
           partner: partnerCanonicalRows, durable: durableCanonicalRows, timestamp_ms: context?.timestamp_ms,
         }).filter(row => !reviewedNegativeKeys.has(row.identity.canonical_key));
+
+        const decisionMode = env.DECISION_ROUTER_MODE === 'on' || env.DECISION_ROUTER_MODE === 'shadow'
+          ? env.DECISION_ROUTER_MODE : 'off';
+        if (decisionMode !== 'off' && sourceImage && canonicalRows.length >= 2) {
+          const decisionEntries = canonicalRows.slice(0, 12).map((row, index) => ({
+            key: `c${index}`,
+            canonical_key: row.identity.canonical_key,
+            title: row.mapping.title || row.identity.model || row.mapping.product_id,
+            brand: row.mapping.brand || row.identity.brand,
+            image_reference: row.mapping.image_reference,
+          })).filter((candidate): candidate is { key: string; canonical_key: string; title: string; brand: string | null; image_reference: string } => Boolean(candidate.image_reference));
+          const decisionCandidates = decisionEntries.map(({ canonical_key: _canonical, ...candidate }) => candidate);
+          if (decisionCandidates.length >= 2) {
+            try {
+              decisionRoute = await routeRosterWithDecision({
+                apiKey: env.OPENROUTER_API_KEY ?? '',
+                baseUrl: env.OPENROUTER_BASE_URL,
+                cropDataUrl: `data:${sourceImage.mimeType};base64,${sourceImage.data}`,
+                candidates: decisionCandidates,
+                origin: env.REFERENCE_ORIGIN || new URL(request.url).origin,
+                timeoutMs: Number(env.DECISION_ROUTER_TIMEOUT_MS ?? '') || 8000,
+              });
+              if (decisionMode === 'on' && decisionRoute) {
+                const minConfidence = Math.max(0, Math.min(1, Number(env.DECISION_ROUTER_MIN_CONFIDENCE ?? '') || 0.55));
+                const choiceIndex = decisionRoute.choice ? Number(decisionRoute.choice.slice(1)) : -1;
+                if (decisionRoute.choice && decisionRoute.confidence >= minConfidence && Number.isInteger(choiceIndex) && decisionCandidates[choiceIndex]) {
+                  const topK = Math.max(1, Math.min(5, Number(env.DECISION_ROUTER_TOP_K ?? '') || 3));
+                  const keys = new Set<string>([decisionCandidates[choiceIndex].key]);
+                  for (const key of decisionRoute.shortlist.slice(0, topK - 1)) keys.add(key);
+                  const allowed = new Set([...keys].map((key) => decisionEntries[Number(key.slice(1))]?.canonical_key).filter(Boolean));
+                  const narrowed = canonicalRows.filter((row) => allowed.has(row.identity.canonical_key));
+                  if (narrowed.length) canonicalRows = narrowed;
+                }
+              }
+            } catch (error) {
+              logSafeError(error);
+            }
+          }
+        }
 
         sameVideoVisualCheck = await confirmSameVideoReuseWithImage(
           env,
@@ -3860,7 +3905,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (alphaTelemetry?.event_id && installId) {
         const actualCost = Math.max(0.005,
           Number(resolved.cost_usage.verification_usage.cost_usd ?? 0)
-          + Number((description.provider_usage as { cost_usd?: number } | undefined)?.cost_usd ?? 0));
+          + Number((description.provider_usage as { cost_usd?: number } | undefined)?.cost_usd ?? 0)
+          + Number(decisionRoute?.cost_usd ?? 0));
         await finishAlphaScoop(env, {
           installId, eventId: alphaTelemetry.event_id, day: new Date().toISOString().slice(0, 10), actualCostUsd: actualCost,
         }).catch(() => false);
@@ -4115,6 +4161,15 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         },
         products: alphaPresentationProducts(dropUnrelatedCommerce(narrowedRosterProducts(attributedProducts, Boolean(sameVideoVisualCheck.retrieval?.family_stage?.advancing?.length))), env),
         feedback_learning: feedbackLearning,
+        decision_router: decisionRoute ? {
+          mode: env.DECISION_ROUTER_MODE === 'on' ? 'on' : env.DECISION_ROUTER_MODE === 'shadow' ? 'shadow' : 'off',
+          choice: decisionRoute.choice,
+          confidence: decisionRoute.confidence,
+          shortlist: decisionRoute.shortlist.slice(0, 5),
+          cost_usd: decisionRoute.cost_usd,
+          input_tokens: decisionRoute.input_tokens,
+          latency_ms: decisionRoute.latency_ms,
+        } : undefined,
         verified_mapping: {
           hit: false,
           roster_retrieval: sameVideoVisualCheck.retrieval,
