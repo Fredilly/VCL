@@ -3564,7 +3564,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         }
 
         const skipRosterVisual = Boolean(env.DECISION_ROUTER_MODE === 'on' && outsideRosterBrand
-          && decisionRoute?.choice == null);
+          && decisionRoute !== null && decisionRoute.choice == null);
         if (skipRosterVisual) {
           // A brand outside the roster plus a high-confidence NONE means there
           // is nothing useful to compare. Keep the roster out of the commerce
