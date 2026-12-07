@@ -192,6 +192,26 @@ export class AlphaAccessLedger {
     return typeof cursor.toArray === 'function' ? cursor.toArray() : Array.from(cursor);
   }
 
+  /** A request that never reached its settle call must not reserve budget forever.
+   * In-flight work is bounded by the provider timeouts; 15 minutes is well above
+   * every measured path. Reconcile before every new reservation so a crashed
+   * locate/analyze cannot starve the next Scoop. */
+  private releaseStaleReservations(now = Date.now()): void {
+    const cutoff = new Date(now - 15 * 60 * 1000).toISOString();
+    const stale = this.rows(
+      "SELECT event_id, day, reserved_usd FROM alpha_scoop WHERE status = 'reserved' AND created_at < ? LIMIT 100",
+      cutoff,
+    );
+    for (const row of stale) {
+      const reserved = Math.max(0, Number(row.reserved_usd) || 0);
+      this.sql.exec("UPDATE alpha_scoop SET status = 'abandoned', actual_usd = 0 WHERE event_id = ?", String(row.event_id));
+      if (reserved > 0) {
+        this.sql.exec('UPDATE alpha_budget SET reserved_usd = MAX(0, reserved_usd - ?) WHERE day = ?', reserved, String(row.day));
+        this.sql.exec('UPDATE alpha_budget SET reserved_usd = MAX(0, reserved_usd - ?) WHERE day = ?', reserved, '__lifetime__');
+      }
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     if (request.method !== 'POST') return Response.json({ error: 'Not found' }, { status: 404 });
     const path = new URL(request.url).pathname;
@@ -203,11 +223,12 @@ export class AlphaAccessLedger {
       const day = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : '';
       if (!eventId || !day) return Response.json({ allowed: false, reason: 'invalid_request' }, { status: 400 });
       if (path === '/scoop/start') {
+        this.releaseStaleReservations();
         const limit = Math.max(1, Math.min(20, Number(body.limit) || 3));
         const maxCost = Math.max(0, Math.min(1, Number(body.max_cost_usd) || 0.12));
         const existing = this.rows('SELECT status FROM alpha_scoop WHERE event_id = ? LIMIT 1', eventId)[0];
         if (existing) return Response.json({ allowed: true, duplicate: true });
-        const used = Number(this.rows('SELECT COUNT(*) AS count FROM alpha_scoop WHERE install_id = ? AND day = ?', installId, day)[0]?.count ?? 0);
+        const used = Number(this.rows("SELECT COUNT(*) AS count FROM alpha_scoop WHERE install_id = ? AND day = ? AND status != 'abandoned' AND reserved_usd >= 0.02", installId, day)[0]?.count ?? 0);
         if (used >= limit) return Response.json({ allowed: false, reason: 'daily_scoop_limit', remaining: 0 });
         const budget = this.rows('SELECT reserved_usd, spent_usd FROM alpha_budget WHERE day = ? LIMIT 1', day)[0];
         const reserved = Number(budget?.reserved_usd ?? 0);

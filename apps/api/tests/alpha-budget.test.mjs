@@ -19,6 +19,7 @@ function makeDb() {
       return { toArray: () => rows, [Symbol.iterator]: () => rows[Symbol.iterator]() };
     },
   };
+  sql.db = db;
   return sql;
 }
 
@@ -98,4 +99,14 @@ test('the $1.00 lifetime ceiling survives daily rollover', async () => {
   });
   assert.equal(nextDay.allowed, false);
   assert.equal(nextDay.reason, 'lifetime_budget_exhausted');
+});
+
+test('stale reserved attempts are released before the next Scoop', async () => {
+  const db = makeDb();
+  const env = envWith(db);
+  await start(env, 'stale-event', '2026-12-06');
+  db.db.prepare("UPDATE alpha_scoop SET created_at = '2026-12-06T00:00:00.000Z' WHERE event_id = 'stale-event'").run();
+  const allowed = await start(env, 'fresh-event', '2026-12-06');
+  assert.equal(allowed.allowed, true);
+  assert.equal(db.db.prepare("SELECT status FROM alpha_scoop WHERE event_id = 'stale-event'").get().status, 'abandoned');
 });
