@@ -108,13 +108,115 @@ const SEARCHING_QUIPS = [
   'Cart intelligence online…',
   'Deal radar warming up…',
   'Retail archaeology underway…',
+  "Quantum AI is making bankers nervous…",
+  "Schrödinger’s wallet is both full and empty…",
+  "The quantum computer wants a receipt…",
+  "Quantum AI versus compound interest…",
+  "The qubits are unionizing…",
+  "Even quantum computers want free shipping…",
+  "Schrödinger’s cart is both empty and full…",
+  "Quantum AI walks into a bank. The bank locks up…",
+  "The bank would prefer classical physics…",
+  "Bitcoin OGs losing their shirts? We sell those…",
+  "Satoshi is still typing…",
+  "The dip has another dip…",
+  "A crypto bro discovers compound interest…",
+  "The blockchain remembers your bad decisions…",
+  "Your portfolio is experiencing character development…",
+  "HODL the shopping cart…",
+  "The bull market needs a nap…",
+  "Even cold wallets need warm jackets…",
+  "The meme coin needs a real job…",
+  "Sam Altman went to the gym…",
+  "Jensen’s feather jacket is loading…",
+  "Jensen’s leather jacket wants a successor…",
+  "AGI still can’t fold a fitted sheet…",
+  "The robots are negotiating salaries…",
+  "An AI is having an existential crisis…",
+  "The GPU wants a holiday…",
+  "The chatbot needs a coffee…",
+  "The singularity can wait…",
+  "The AI intern wants stock options…",
+  "The transformer forgot its umbrella…",
+  "A neural network is overthinking beige…",
+  "The data center needs a fan club…",
+  "The algorithm is questioning its life choices…",
+  "The robots demand casual Fridays…",
+  "The GPU has entered its wellness era…",
+  "Another AI startup reinvented the spreadsheet…",
+  "The benchmark wants a benchmark…",
+  "A token walks into a bar…",
+  "The model is practicing mindfulness…",
+  "The cloud forgot its umbrella…",
+  "The supercomputer needs a smaller ego…",
+  "Silicon Valley discovered sleep…",
+  "The robot is learning to accessorize…",
+  "The AI committee is forming a committee…",
+  "The spreadsheet has achieved consciousness…",
+  "The cooling fan deserves equity…",
+  "Financially irresponsible. Aesthetically justified…",
+  "Your wardrobe called…",
+  "Taste is expensive. Sometimes unnecessarily…",
+  "Somewhere, beige costs extra…",
+  "Your shopping cart has trust issues…",
+  "Luxury is confidence with a receipt…",
+  "Fashionably late, computationally early…",
+  "The cardigan has a business plan…",
+  "The jacket is giving main character…",
+  "The handbag demands representation…",
+  "The socks have formed a coalition…",
+  "The price tag needs therapy…",
+  "The mannequin refuses to comment…",
+  "The mirror pleads the fifth…",
+  "The outfit has entered its villain era…",
+  "The shoes want a promotion…",
+  "The fitting room knows too much…",
+  "The trench coat has secrets…",
+  "The belt is under pressure…",
+  "The blazer means business…",
+  "The hat is above all this…",
+  "We take questionable purchases seriously…",
+  "Pixels are talking. We’re listening…",
+  "Enhancing, unlike in the movies…",
+  "No hallucinations in this shopping cart…",
+  "The internet is a messy wardrobe…",
+  "Leave no pixel unturned…",
+  "Good things come to those who Scoop…",
+  "Our pixels are working overtime…",
+  "Trust the process, not the first AI guess…",
+  "Tiny pixels, big ambitions…",
+  "The detective misplaced his magnifying glass…",
+  "The bargain wizard needs a wand…",
+  "The cart is plotting something…",
+  "The receipt is in witness protection…",
+  "The pixel committee is deliberating…",
+  "The shopping goblin has standards…",
+  "The internet needs a filing cabinet…",
+  "The pixels are wearing disguises…",
+  "The SKU is playing hide-and-seek…",
+  "The octopus needs more pockets…",
+  "The raccoon wants a corner office…",
+  "The penguin refuses formalwear…",
+  "The hamster is on a coffee break…",
+  "The goose has legal representation…",
+  "The capybara remains unbothered…",
+  "The sloth is considering express shipping…",
 ] as const;
 
-function shuffledSearchingQuips() {
-  const quips = [...SEARCHING_QUIPS];
-  for (let index = quips.length - 1; index > 0; index--) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [quips[index], quips[swapIndex]] = [quips[swapIndex] ?? quips[index]!, quips[index] ?? quips[swapIndex]!];
+function shuffledSearchingQuips(previous?: string) {
+  const shuffle = <T,>(items: T[]): T[] => {
+    for (let index = items.length - 1; index > 0; index--) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [items[index], items[swapIndex]] = [items[swapIndex]!, items[index]!];
+    }
+    return items;
+  };
+  // Preserve legacy lines, but give "X found Y" roughly 5% of the rotation.
+  const regular = shuffle(SEARCHING_QUIPS.filter(quip => !/\bfound\b/i.test(quip)));
+  const discoveries = shuffle(SEARCHING_QUIPS.filter(quip => /\bfound\b/i.test(quip)));
+  const quips = shuffle<string>([...regular, ...discoveries.slice(0, Math.round(regular.length / 19))]);
+  if (quips.length > 1 && quips[0] === previous) {
+    [quips[0], quips[1]] = [quips[1]!, quips[0]!];
   }
   return quips;
 }
@@ -154,7 +256,7 @@ function startSearchingQuips(title: HTMLElement) {
   const interval = window.setInterval(() => {
     index += 1;
     if (index >= quips.length) {
-      quips = shuffledSearchingQuips();
+      quips = shuffledSearchingQuips(quips[quips.length - 1]);
       index = 0;
     }
     show(quips[index] ?? 'Searching…');
