@@ -21,6 +21,8 @@ export type RosterOfferInput = {
   color?: string;
   material?: string;
   image_reference?: string;
+  price?: string | number;
+  currency?: string;
   merchant_item_id?: string;
   candidate_window_start_ms?: number;
   candidate_window_end_ms?: number;
@@ -128,6 +130,8 @@ export async function preparePartnerRoster(
       object_type: objectType, brand, product_id: offer.sku || metadata.sku || variant, variant_id: variant,
       family: offer.family?.trim() || metadata.family || offer.model?.trim() || null,
       title, destination: offer.destination, image_reference: reference,
+      price: offer.price != null && String(offer.price).trim() ? String(offer.price).trim().slice(0, 40) : metadata.price ?? null,
+      currency: offer.currency?.trim().toUpperCase().slice(0, 8) || metadata.currency || null,
       provider: new URL(offer.destination).hostname, provenance: 'admin_verified',
       ...(start != null ? { candidate_window_start_ms: start, candidate_window_end_ms: end } : {}),
       ...(videoLocal ? { identity_scope: 'video_local' as const } : {}),
