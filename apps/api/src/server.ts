@@ -3493,6 +3493,13 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       );
       const partnerCanonicalRows = [...configuredCanonicalRows, ...alphaCanonicalRows].filter(row => !reviewedNegativeKeys.has(row.identity.canonical_key));
       let canonicalRows: SameVideoCanonicalCandidate[] = partnerCanonicalRows;
+      const normalizedBrand = (value: string | null | undefined) => (value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const rosterBrands = new Set(canonicalRows.map((row) => normalizedBrand(row.mapping.brand || row.identity.brand)).filter(Boolean));
+      const detectedBrand = normalizedBrand(description.brand_candidate);
+      // A grounded brand the roster does not contain is an open-world item. Running
+      // ten irrelevant roster comparisons only delays the commerce query (the LV
+      // Pochette case spent ~34s doing exactly that).
+      const outsideRosterBrand = Boolean(detectedBrand && rosterBrands.size && !rosterBrands.has(detectedBrand));
       const rosterRevision = shortHash(canonicalRows.map((row) => row.identity.canonical_key).sort().join('|'));
       // A verified observation for this exact crop and roster revision answers
       // without re-comparing every candidate. Anything else is a miss.
@@ -3503,7 +3510,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           sameVideoReuse = reusedEvidence;
         }
       }
-      if (!verifiedMapping && (durableMappings.length || partnerCanonicalRows.length)) {
+      if (!verifiedMapping && !outsideRosterBrand && (durableMappings.length || partnerCanonicalRows.length)) {
         const canonicalMappings = durableMappings.filter((mapping) => Boolean(mapping.canonical_key));
         const durableCanonicalRows = (await Promise.all(canonicalMappings.map(async (mapping) => {
           const identity = mapping.canonical_key
@@ -3863,12 +3870,12 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // Keep identity proof conservative after a roster miss, but do not throw away
       // useful family/subtype hypotheses before retrieval. Retrieval and verification
       // are deliberately different evidence roles.
-      const fallbackDescription = canonicalRows.length ? rosterFallbackDescription(description) : description;
+      const fallbackDescription = canonicalRows.length && !outsideRosterBrand ? rosterFallbackDescription(description) : description;
       // An unresolved roster is not evidence for the model's guessed family.
       // Retaining that guess in commerce queries can promote an unrelated sibling
       // offer ahead of the unverified roster candidates. Keep physical evidence,
       // but suppress unsupported model names until the comparison is complete.
-      const retrievalDescription = canonicalRows.length
+      const retrievalDescription = canonicalRows.length && !outsideRosterBrand
         ? (['incomplete_comparison', 'ambiguous', 'visual_unavailable', 'roster_exceeds_visual_budget'].includes(sameVideoReuse.reason)
           ? fallbackDescription
           : rosterFallbackRetrievalDescription(description))
