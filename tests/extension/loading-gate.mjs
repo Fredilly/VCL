@@ -89,11 +89,12 @@ async function run() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'vcl-loading-gate-'));
   const extension = path.resolve(process.env.VCL_EXTENSION_PATH || 'apps/extension/.output/chrome-mv3');
   if (!fs.existsSync(path.join(extension, 'manifest.json'))) throw new Error(`Packaged extension missing: ${extension}`);
+  const headful = process.env.VCL_HEADFUL === 'true';
   const context = await chromium.launchPersistentContext(profile, {
-    headless: false,
+    headless: !headful,
     executablePath: binary,
     viewport: { width: 900, height: 700 },
-    args: ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    args: [...(headful ? [] : ['--headless=new']), '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     env: { ...process.env, ...(fs.existsSync('/home/hermes/opt/chromelibs/usr/lib/x86_64-linux-gnu') ? { LD_LIBRARY_PATH: '/home/hermes/opt/chromelibs/usr/lib/x86_64-linux-gnu' } : {}) },
   });
   try {
