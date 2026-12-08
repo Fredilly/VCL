@@ -977,7 +977,24 @@ export async function refreshVerifiedOffers(
     }
   }
 
-  const exactProducts = dedupeProducts([canonicalExact, ...visualAlternatives]).slice(0, 8);
+  // The creator/roster card is the anchor. A resale offer must not outrank it by
+  // claiming Exact while the roster identity itself is only Similar; when the
+  // canonical card is not Exact, keep alternate offers in the Similar tier too.
+  const canonicalIsExact = canonicalExact.result_class === 'EXACT';
+  const offerProducts = visualAlternatives.map((product) =>
+    !canonicalIsExact && product.result_class === 'EXACT'
+      ? {
+          ...product,
+          result_class: 'SIMILAR' as const,
+          relationship: 'SIMILAR' as const,
+          verification_reasons: [
+            ...(product.verification_reasons ?? []),
+            'Resale offer cannot be Exact while the creator roster identity is only Similar',
+          ],
+        }
+      : product,
+  );
+  const exactProducts = dedupeProducts([canonicalExact, ...offerProducts]).slice(0, 8);
 
   // Teach canonical memory which merchant offers have now independently passed.
   if (mapping.canonical_key && visual?.env && visualExact.length) {
