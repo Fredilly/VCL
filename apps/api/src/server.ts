@@ -3451,6 +3451,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       });
       if (verifiedMapping?.scope === 'time_window' && verifiedMapping.provenance !== 'test_fixture') verifiedMapping = null;
       let decisionRoute: DecisionRoute | null = null;
+      let decisionPick: SameVideoCanonicalCandidate | null = null;
       let sameVideoReuse: SameVideoReuseDecision = {
         mapping: null,
         canonical_key: null,
@@ -3549,6 +3550,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
                 const minConfidence = Math.max(0, Math.min(1, Number(env.DECISION_ROUTER_MIN_CONFIDENCE ?? '') || 0.55));
                 const choiceIndex = decisionRoute.choice ? Number(decisionRoute.choice.slice(1)) : -1;
                 if (decisionRoute.choice && decisionRoute.confidence >= minConfidence && Number.isInteger(choiceIndex) && decisionCandidates[choiceIndex]) {
+                  decisionPick = canonicalRows[choiceIndex] ?? null;
                   const topK = Math.max(1, Math.min(5, Number(env.DECISION_ROUTER_TOP_K ?? '') || 3));
                   const keys = new Set<string>([decisionCandidates[choiceIndex].key]);
                   for (const key of decisionRoute.shortlist.slice(0, topK - 1)) keys.add(key);
@@ -3564,7 +3566,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         }
 
         const skipRosterVisual = Boolean(env.DECISION_ROUTER_MODE === 'on' && outsideRosterBrand
-          && decisionRoute !== null && decisionRoute.choice == null);
+          && decisionRoute !== null && decisionRoute.choice == null && !decisionPick);
         if (skipRosterVisual) {
           // A brand outside the roster plus a high-confidence NONE means there
           // is nothing useful to compare. Keep the roster out of the commerce
@@ -3880,16 +3882,26 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // Keep identity proof conservative after a roster miss, but do not throw away
       // useful family/subtype hypotheses before retrieval. Retrieval and verification
       // are deliberately different evidence roles.
-      const fallbackDescription = canonicalRows.length && !outsideRosterBrand ? rosterFallbackDescription(description) : description;
+      const pickedDescription = decisionPick ? {
+        ...description,
+        brand_candidate: decisionPick.mapping.brand,
+        model_candidate: decisionPick.mapping.title,
+        category: decisionPick.mapping.object_type,
+        subcategory: decisionPick.mapping.object_type,
+        identity_confidence: Math.max(description.identity_confidence, decisionRoute?.confidence ?? 0),
+      } : null;
+      const fallbackDescription = pickedDescription
+        ?? (canonicalRows.length && !outsideRosterBrand ? rosterFallbackDescription(description) : description);
       // An unresolved roster is not evidence for the model's guessed family.
       // Retaining that guess in commerce queries can promote an unrelated sibling
       // offer ahead of the unverified roster candidates. Keep physical evidence,
       // but suppress unsupported model names until the comparison is complete.
-      const retrievalDescription = canonicalRows.length && !outsideRosterBrand
-        ? (['incomplete_comparison', 'ambiguous', 'visual_unavailable', 'roster_exceeds_visual_budget'].includes(sameVideoReuse.reason)
-          ? fallbackDescription
-          : rosterFallbackRetrievalDescription(description))
-        : description;
+      const retrievalDescription = pickedDescription
+        ?? (canonicalRows.length && !outsideRosterBrand
+          ? (['incomplete_comparison', 'ambiguous', 'visual_unavailable', 'roster_exceeds_visual_budget'].includes(sameVideoReuse.reason)
+            ? fallbackDescription
+            : rosterFallbackRetrievalDescription(description))
+          : description);
       const baseQueries = buildProductQueryVariants(retrievalDescription, context, visibleTextQueryV2);
       // Rank the entire roster independent of partner input order, then spend the
       // bounded open-world query budget on the strongest roster hypotheses.
