@@ -47,6 +47,18 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Install Xvfb and Chromium for packaged-extension gate
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+          pnpm exec playwright-core install chromium
+          echo "CHROME_BIN=$(node -e "console.log(require('playwright-core').chromium.executablePath())")" >> "$GITHUB_ENV"
+
+      - name: Extension loading UI gate (packaged extension)
+        run: xvfb-run -a -s '-screen 0 1280x900x24' node tests/extension/loading-gate.mjs
+        env:
+          VCL_HEADFUL: 'true'
+
       - name: Roster outlier trust gate
         run: node tests/benchmark/roster-outliers/run.mjs roster-outlier-report.json
 

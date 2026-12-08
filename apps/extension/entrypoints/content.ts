@@ -240,7 +240,7 @@ function shuffledSearchingQuips(previous?: string) {
 
 function startSearchingQuips(title: HTMLElement) {
   let quips = shuffledSearchingQuips();
-  let index = 0;
+  let index = -1;
   let active = true;
   let outAnimation: Animation | null = null;
   let inAnimation: Animation | null = null;
@@ -266,7 +266,7 @@ function startSearchingQuips(title: HTMLElement) {
     }, { once: true });
   };
 
-  title.textContent = quips[index] ?? 'Searching…';
+  title.textContent = 'Searching…';
   if (typeof window === 'undefined' || typeof window.setInterval !== 'function') {
     return () => { active = false; };
   }
@@ -747,6 +747,7 @@ async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, s
   image.alt = 'Selected item';
   Object.assign(image.style, { display: 'block', maxWidth: '100%', maxHeight: '220px', width: 'auto', height: 'auto' });
   const scanLine = document.createElement('div');
+  scanLine.setAttribute('data-vcl-scan-line', 'true');
   Object.assign(scanLine.style, { position: 'absolute', left: '4%', right: '4%', top: '6%', height: '1px', borderRadius: '999px',
     background: 'rgba(255,255,255,.82)', boxShadow: '0 0 8px rgba(255,255,255,.6)', pointerEvents: 'none' });
   scanSurface.append(image, scanLine);
@@ -1186,13 +1187,21 @@ async function ensureAlphaAccess(): Promise<boolean> {
 export default defineContentScript({
   matches: ['https://www.youtube.com/*', 'http://localhost/*', 'http://127.0.0.1/*'],
   main() {
+    const toggleOverlay = () => {
+      void ensureAlphaAccess().then((allowed) => {
+        if (allowed) document.getElementById(OVERLAY_ID) ? removeOverlay() : showOverlay();
+      });
+    };
     browser.runtime.onMessage.addListener((message) => {
-      if (message?.type === 'VCL_TOGGLE_OVERLAY') {
-        void ensureAlphaAccess().then((allowed) => {
-          if (allowed) document.getElementById(OVERLAY_ID) ? removeOverlay() : showOverlay();
-        });
-      }
+      if (message?.type === 'VCL_TOGGLE_OVERLAY') toggleOverlay();
     });
+    // Browser-level regression gate hook: local test pages can open the
+    // overlay without relying on an OS-level extension shortcut, which is
+    // unavailable in headless Chrome. It has no effect on supported hosts.
+    if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+      document.documentElement.dataset.vclTestReady = 'true';
+      window.addEventListener('vcl-test-toggle', toggleOverlay);
+    }
     window.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') cleanupScoopUi();
       if (event.altKey && event.shiftKey && event.code === 'KeyA') {

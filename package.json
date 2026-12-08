@@ -25,6 +25,7 @@
     "benchmark:outliers:order": "node tests/benchmark/roster-outliers/order-stress.mjs"
   },
   "devDependencies": {
+    "playwright-core": "1.65.2",
     "wrangler": "^4.131.0"
   }
 }

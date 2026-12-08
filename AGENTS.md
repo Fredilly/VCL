@@ -92,6 +92,12 @@ A user on a supported non-protected video can:
 
 The MVP is not complete merely because a vision model can describe an object.
 
+## Approved loading UX is a release gate
+
+The playful rotating loading comments and scanner are approved product UX. Do not remove, rename, replace, shorten or bypass them, and do not replace them with generic loading copy, without explicit founder approval. The packaged extension must keep the initial `Searching…` state, visibly rotate at least two distinct approved comments while work is pending, and remove the scanner and timers on success, error, cancel and reinvoke.
+
+`tests/extension/loading-gate.mjs` is a required gate. It loads the actual packaged extension in Chrome, mocks delayed analysis and commerce, and exercises the visible loading flow. CI and the extension release workflow must run it after building and before packaging; it must never be skipped or weakened to ship a build.
+
 ## Golden regression gate
 
 The permanent regression suite lives under `tests/golden/`.
