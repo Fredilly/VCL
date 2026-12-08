@@ -13,6 +13,8 @@ const DESCRIPTION = {
   visible_text: [], logos_markings: [], distinctive_features: [],
   shape_silhouette: [], confidence: 0.9, identity_confidence: 0.9,
 };
+const APPROVED_CONFIG = JSON.parse(fs.readFileSync(path.resolve('apps/api/src/ui-config.json'), 'utf8'));
+const APPROVED_COMMENTS = new Set(APPROVED_CONFIG.loading_remarks);
 const PRODUCT = {
   id: 'test-product', title: 'Test Product', brand: 'Test Brand', model: 'TEST-1',
   category: 'jackets', image_reference: null, provenance: 'creator_verified',
@@ -39,15 +41,15 @@ function server() {
   });
 }
 
-async function mockWorker(worker, delayMs) {
-  await worker.evaluate(async ({ description, product, delayMs }) => {
+async function mockWorker(worker, delayMs, uiConfig) {
+  await worker.evaluate(async ({ description, product, delayMs, uiConfig }) => {
     globalThis.__vclGate = { mode: 'success' };
     if (!globalThis.__vclOriginalFetch) globalThis.__vclOriginalFetch = globalThis.fetch;
     const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     globalThis.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
-      if (url.endsWith('/alpha/status')) return json({ required: false, active: true });
+      if (url.endsWith('/alpha/status')) return json({ required: false, active: true, ui_config: uiConfig });
       if (url.endsWith('/locate-selection')) return json({ error: 'no localization in gate' }, 400);
       if (url.endsWith('/analyze-selection')) {
         if (globalThis.__vclGate.mode === 'error') return json({ error: 'gate failure' }, 500);
@@ -60,7 +62,7 @@ async function mockWorker(worker, delayMs) {
       }
       return globalThis.__vclOriginalFetch(input, init);
     };
-  }, { description: DESCRIPTION, product: PRODUCT, delayMs });
+  }, { description: DESCRIPTION, product: PRODUCT, delayMs, uiConfig });
 }
 
 async function toggle(page, worker) {
@@ -115,7 +117,7 @@ async function run() {
       await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
     }
     if (!worker) throw new Error('Packaged extension did not start a service worker');
-    await mockWorker(worker, 7000);
+    await mockWorker(worker, 7000, APPROVED_CONFIG);
     await openSearch(page, worker);
     const title = page.locator('#vcl-capture-result > div').first();
     await wait(150);
@@ -124,9 +126,11 @@ async function run() {
     await wait(2950);
     const first = (await title.textContent())?.trim();
     assert.ok(first && first !== 'Searching…', 'first approved comment must rotate in');
+    assert.ok(APPROVED_COMMENTS.has(first), `first comment is not in the approved bank: ${first}`);
     await wait(2950);
     const second = (await title.textContent())?.trim();
     assert.ok(second && second !== first, 'at least two distinct comments must rotate');
+    assert.ok(APPROVED_COMMENTS.has(second), `second comment is not in the approved bank: ${second}`);
     await page.waitForFunction(() => document.querySelector('#vcl-capture-result > div')?.textContent?.trim() === 'Scoop results', null, { timeout: 5000 });
     assert.equal(await page.locator('[data-vcl-scan-line]').count(), 0, 'scanner must be removed on success');
     await wait(3200);
