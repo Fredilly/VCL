@@ -86,10 +86,10 @@ async function run() {
   const extension = path.resolve(process.env.VCL_EXTENSION_PATH || 'apps/extension/.output/chrome-mv3');
   if (!fs.existsSync(path.join(extension, 'manifest.json'))) throw new Error(`Packaged extension missing: ${extension}`);
   const context = await chromium.launchPersistentContext(profile, {
-    headless: true,
+    headless: false,
     executablePath: binary,
     viewport: { width: 900, height: 700 },
-    args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    args: ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     env: { ...process.env, ...(fs.existsSync('/home/hermes/opt/chromelibs/usr/lib/x86_64-linux-gnu') ? { LD_LIBRARY_PATH: '/home/hermes/opt/chromelibs/usr/lib/x86_64-linux-gnu' } : {}) },
   });
   try {
