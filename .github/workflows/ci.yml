@@ -47,6 +47,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Extension loading UI gate (packaged extension)
+        run: node tests/extension/loading-gate.mjs
+
       - name: Roster outlier trust gate
         run: node tests/benchmark/roster-outliers/run.mjs roster-outlier-report.json
 

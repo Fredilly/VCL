@@ -34,6 +34,9 @@ jobs:
       - name: Build extension
         run: pnpm --filter @vcl/extension build
 
+      - name: Extension loading UI gate (packaged extension)
+        run: node tests/extension/loading-gate.mjs
+
       - name: Package Chrome/Brave extension
         run: |
           test -f apps/extension/.output/chrome-mv3/manifest.json
@@ -42,12 +45,23 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cd apps/extension/.output/chrome-mv3
           zip -r "$GITHUB_WORKSPACE/scoop-extension-${VERSION}.zip" .
+          cd "$GITHUB_WORKSPACE"
+          sha256sum "scoop-extension-${VERSION}.zip" | tee "scoop-extension-${VERSION}.zip.sha256"
+
+      - name: Verify exact packaged ZIP in Chrome
+        run: |
+          rm -rf /tmp/scoop-release-verify
+          mkdir -p /tmp/scoop-release-verify
+          unzip -q "scoop-extension-${VERSION}.zip" -d /tmp/scoop-release-verify
+          VCL_EXTENSION_PATH=/tmp/scoop-release-verify node tests/extension/loading-gate.mjs
 
       - name: Upload CI artifact
         uses: actions/upload-artifact@v4
         with:
           name: scoop-extension-${VERSION}
-          path: scoop-extension-${VERSION}.zip
+          path: |
+            scoop-extension-${VERSION}.zip
+            scoop-extension-${VERSION}.zip.sha256
           retention-days: 14
 
       - name: Publish rolling alpha release
@@ -56,9 +70,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view alpha-latest >/dev/null 2>&1; then
-            gh release upload alpha-latest scoop-extension-${VERSION}.zip --clobber
+            gh release upload alpha-latest scoop-extension-${VERSION}.zip scoop-extension-${VERSION}.zip.sha256 --clobber
           else
-            gh release create alpha-latest scoop-extension-${VERSION}.zip               --target "$GITHUB_SHA"               --title "Scoop Alpha Extension"               --notes "Founding Alpha build for Chrome and Brave on macOS and Windows."
+            gh release create alpha-latest scoop-extension-${VERSION}.zip scoop-extension-${VERSION}.zip.sha256               --target "$GITHUB_SHA"               --title "Scoop Alpha Extension"               --notes "Founding Alpha build for Chrome and Brave on macOS and Windows."
           fi
 
       - name: Publish tagged alpha release
@@ -67,4 +81,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES="docs/releases/${GITHUB_REF_NAME#alpha-extension-}.md"
-          gh release create "$GITHUB_REF_NAME"             scoop-extension-${VERSION}.zip             --title "Scoop Alpha Extension $GITHUB_REF_NAME"             --notes-file "$NOTES"
+          gh release create "$GITHUB_REF_NAME"             scoop-extension-${VERSION}.zip             scoop-extension-${VERSION}.zip.sha256             --title "Scoop Alpha Extension $GITHUB_REF_NAME"             --notes-file "$NOTES"
