@@ -94,6 +94,7 @@ async function run() {
   const context = await chromium.launchPersistentContext(profile, {
     headless: !headful,
     executablePath: binary,
+    ignoreDefaultArgs: ['--disable-extensions'],
     viewport: { width: 900, height: 700 },
     args: [...(headful ? [] : ['--headless=new']), '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     env: { ...process.env, ...(fs.existsSync('/home/hermes/opt/chromelibs/usr/lib/x86_64-linux-gnu') ? { LD_LIBRARY_PATH: '/home/hermes/opt/chromelibs/usr/lib/x86_64-linux-gnu' } : {}) },
