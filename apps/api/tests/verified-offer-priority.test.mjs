@@ -9,7 +9,8 @@ const server = readFileSync(resolve(here, '../src/server.ts'), 'utf8');
 
 test('verified merchant offers collapse into one canonical Exact card', () => {
   assert.match(server, /const exactEvidence = \[\.\.\.metadataExact, \.\.\.visualExact, \.\.\.rememberedExact\]/);
-  assert.match(server, /const exactProducts = dedupeProducts\(\[canonicalExact, \.\.\.visualAlternatives\]\)/);
+  assert.match(server, /const exactProducts = dedupeProducts\(\[canonicalExact, \.\.\.offerProducts\]\)/);
+  assert.match(server, /Resale offer cannot be Exact while the creator roster identity is only Similar/);
   assert.doesNotMatch(server, /dedupeProducts\(\[canonicalProduct, \.\.\.metadataExact, \.\.\.visualExact, \.\.\.rememberedExact/);
 });
 
