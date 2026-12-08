@@ -54,6 +54,7 @@ jobs:
         run: xvfb-run -a -s '-screen 0 1280x900x24' node tests/extension/loading-gate.mjs
         env:
           VCL_HEADFUL: 'true'
+          DEBUG: 'pw:browser'
 
       - name: Roster outlier trust gate
         run: node tests/benchmark/roster-outliers/run.mjs roster-outlier-report.json

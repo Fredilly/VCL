@@ -85,6 +85,7 @@ async function openSearch(page, worker) {
 async function run() {
   const binary = chromePath();
   if (!binary) throw new Error('No Chrome/Chromium binary found; set CHROME_BIN. A skipped gate is not a pass.');
+  console.log('Chrome binary:', binary, process.env.VCL_HEADFUL === 'true' ? '(headful)' : '(headless)');
   const { server: s, url } = await server();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'vcl-loading-gate-'));
   const extension = path.resolve(process.env.VCL_EXTENSION_PATH || 'apps/extension/.output/chrome-mv3');
