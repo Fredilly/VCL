@@ -64,10 +64,14 @@ async function mockWorker(worker, delayMs) {
 }
 
 async function toggle(page, worker) {
-  await worker.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    await chrome.tabs.sendMessage(tab.id, { type: 'VCL_TOGGLE_OVERLAY' });
-  });
+  if (worker) {
+    await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      await chrome.tabs.sendMessage(tab.id, { type: 'VCL_TOGGLE_OVERLAY' });
+    });
+  } else {
+    await page.evaluate(() => window.dispatchEvent(new Event('vcl-test-toggle')));
+  }
   await page.waitForSelector('#vcl-overlay-root', { timeout: 3000 });
 }
 
@@ -99,7 +103,15 @@ async function run() {
       const video = document.querySelector('video');
       return video && video.readyState >= 2 && video.videoWidth > 0;
     });
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    let worker = context.serviceWorkers()[0] ?? null;
+    if (!worker) {
+      await page.waitForSelector('html[data-vcl-test-ready="true"]', { timeout: 3000 });
+      await page.evaluate(() => window.dispatchEvent(new Event('vcl-test-toggle')));
+      worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 5000 }).catch(() => null);
+      // The hook leaves the overlay open; close it before the normal open.
+      await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    }
+    if (!worker) throw new Error('Packaged extension did not start a service worker');
     await mockWorker(worker, 7000);
     await openSearch(page, worker);
     const title = page.locator('#vcl-capture-result > div').first();

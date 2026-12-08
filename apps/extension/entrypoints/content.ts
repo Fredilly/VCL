@@ -1169,13 +1169,21 @@ async function ensureAlphaAccess(): Promise<boolean> {
 export default defineContentScript({
   matches: ['https://www.youtube.com/*', 'http://localhost/*', 'http://127.0.0.1/*'],
   main() {
+    const toggleOverlay = () => {
+      void ensureAlphaAccess().then((allowed) => {
+        if (allowed) document.getElementById(OVERLAY_ID) ? removeOverlay() : showOverlay();
+      });
+    };
     browser.runtime.onMessage.addListener((message) => {
-      if (message?.type === 'VCL_TOGGLE_OVERLAY') {
-        void ensureAlphaAccess().then((allowed) => {
-          if (allowed) document.getElementById(OVERLAY_ID) ? removeOverlay() : showOverlay();
-        });
-      }
+      if (message?.type === 'VCL_TOGGLE_OVERLAY') toggleOverlay();
     });
+    // Browser-level regression gate hook: local test pages can open the
+    // overlay without relying on an OS-level extension shortcut, which is
+    // unavailable in headless Chrome. It has no effect on supported hosts.
+    if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+      document.documentElement.dataset.vclTestReady = 'true';
+      window.addEventListener('vcl-test-toggle', toggleOverlay);
+    }
     window.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') cleanupScoopUi();
       if (event.altKey && event.shiftKey && event.code === 'KeyA') {
