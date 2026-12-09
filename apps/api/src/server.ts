@@ -213,10 +213,15 @@ export function alphaPresentationProducts<T extends ProductCandidate>(
   products: T[], env: Pick<Env, 'SCOOP_SIMILAR_ONLY'>,
 ): T[] {
   if (env.SCOOP_SIMILAR_ONLY !== 'true') return products;
-  return products.map(product => product.result_class !== 'EXACT' ? product : {
+  const presented = products.map(product => product.result_class !== 'EXACT' ? product : {
     ...product, result_class: 'SIMILAR' as const, relationship: 'SIMILAR' as const,
     verification_reasons: [...(product.verification_reasons ?? []), 'Exact label withheld during alpha validation'],
   });
+  // The creator's own product is the primary result; marketplace rows are
+  // alternatives. Keep this presentation-only and stable for equal ranks.
+  const rank = (product: T) => product.result_class === 'EXACT' ? 0
+    : product.provenance === 'creator_verified' || product.id.startsWith('roster-candidate:') ? 1 : 2;
+  return presented.slice().sort((a, b) => rank(a) - rank(b));
 }
 
 /**
