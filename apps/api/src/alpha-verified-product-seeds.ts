@@ -500,6 +500,25 @@ export const ALPHA_VERIFIED_PRODUCT_SEEDS: VerifiedProductMapping[] = [
     provider: 'louisvuitton.com',
     provenance: 'admin_verified',
   },
+  // Maria Draganova / London shopping vlog: Zara jacket link supplied by the creator.
+  {
+    platform: "youtube",
+    content_ref: "VGcd7TttJvY",
+    scope: "entire_video",
+    object_type: "jackets",
+    brand: "Zara",
+    product_id: "ZARA-06318257-700",
+    variant_id: "597387874",
+    family: "100% Leather Belted Jacket",
+    title: "100% Leather Belted Jacket",
+    destination: "https://www.zara.com/uk/en/100-leather-belted-jacket-p06318257.html?LTKLID=pW6pKy0QGU5-255dJwfuFQ&clickref=3f496526-f369-11f1-8d28-1ac7db18d36e&v1=597387874",
+    image_reference: "https://static.zara.net/assets/public/ac4d/8e6f/55624049a43c/4a1345e9385b/06318257700-p/06318257700-p.jpg?ts=1790330959795&w=1920",
+    reference_images: ["https://static.zara.net/assets/public/ac4d/8e6f/55624049a43c/4a1345e9385b/06318257700-p/06318257700-p.jpg?ts=1790330959795&w=1920", "https://static.zara.net/assets/public/a6ea/93e6/89934b69ac4c/8bda5fef5f1b/06318257700-a1/06318257700-a1.jpg?ts=1790330956191&w=1920", "https://static.zara.net/assets/public/9401/90e3/e15446b8aac9/4a263e50a44c/06318257700-a2/06318257700-a2.jpg?ts=1790330956873&w=1920"],
+    price: "269.00",
+    currency: "GBP",
+    provider: "zara.com",
+    provenance: "creator_verified",
+  },
   // Maria Draganova / London shopping vlog: creator-supplied product links, 2026-12-08.
   {
     platform: "youtube",
