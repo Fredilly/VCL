@@ -219,3 +219,13 @@ test('alpha SIMILAR-only display downgrades EXACT without promoting unrelated pr
   assert.equal(products[0].result_class, 'EXACT', 'do not mutate canonical evidence');
   assert.strictEqual(alphaPresentationProducts(products, { SCOOP_SIMILAR_ONLY: 'false' }), products);
 });
+test('alpha presentation puts the creator product ahead of marketplace alternatives', () => {
+  const { alphaPresentationProducts } = loadModule(serverFile);
+  const products = [
+    { id: 'v1|ebay', result_class: 'SIMILAR', relationship: 'SIMILAR', provenance: 'ebay' },
+    { id: 'roster-candidate:verified', result_class: 'SIMILAR', relationship: 'SIMILAR', provenance: 'creator_verified' },
+    { id: 'v1|ebay-2', result_class: 'SIMILAR', relationship: 'SIMILAR', provenance: 'ebay' },
+  ];
+  const result = alphaPresentationProducts(products, { SCOOP_SIMILAR_ONLY: 'true' });
+  assert.deepEqual(result.map(p => p.id), ['roster-candidate:verified', 'v1|ebay', 'v1|ebay-2']);
+});
