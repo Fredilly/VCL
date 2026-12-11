@@ -600,3 +600,83 @@ test('persisted mappings keep only https fallback reference images', () => {
   }]));
   assert.equal(JSON.stringify(mapping.reference_images), JSON.stringify(['https://cdn.example.com/a.jpg']));
 });
+
+const hoopsRibSweater = {
+  category: 'apparel',
+  subcategory: 'sweater',
+  brand_candidate: 'Rhone',
+  model_candidate: null,
+  color: 'dark brown',
+  material: 'cotton',
+  style_attributes: ['ribbed', 'crew neck', 'long sleeve'],
+  visible_text: [],
+  logos_markings: [],
+  distinctive_features: ['ribbed knit'],
+  hardware_details: [],
+  shape_silhouette: ['crewneck sweater'],
+  search_terms: ['Rhone dark brown ribbed crewneck sweater'],
+  confidence: 0.92,
+  identity_confidence: 0.35,
+};
+
+const hoopsBlackBeanie = {
+  category: 'apparel',
+  subcategory: 'beanie',
+  brand_candidate: 'Rhone',
+  model_candidate: null,
+  color: 'black',
+  material: 'wool blend',
+  style_attributes: ['ribbed', 'cuffed'],
+  visible_text: [],
+  logos_markings: [],
+  distinctive_features: ['ribbed knit'],
+  hardware_details: [],
+  shape_silhouette: ['beanie'],
+  search_terms: ['Rhone black beanie'],
+  confidence: 0.9,
+  identity_confidence: 0.3,
+};
+
+test('Hoops Tonight resolves the host’s creator-linked Rhone sweater', () => {
+  const hit = mappingMod.lookupVerifiedProductMapping({
+    mappings: seedMod.ALPHA_VERIFIED_PRODUCT_SEEDS,
+    allowTestFixtures: false,
+    platform: 'youtube',
+    contentRef: 'lDTLniXluIc',
+    timestampMs: 104000,
+    description: hoopsRibSweater,
+  });
+
+  assert.equal(hit?.product_id, '102573-246');
+  assert.equal(hit?.brand, 'Rhone');
+  assert.equal(hit?.provenance, 'creator_verified');
+  assert.ok(hit?.destination.includes('mens-rib-crewneck-sweater_dark-espresso'));
+});
+
+test('Hoops Tonight resolves the host’s creator-linked black Emerson beanie', () => {
+  const hit = mappingMod.lookupVerifiedProductMapping({
+    mappings: seedMod.ALPHA_VERIFIED_PRODUCT_SEEDS,
+    allowTestFixtures: false,
+    platform: 'youtube',
+    contentRef: 'lDTLniXluIc',
+    timestampMs: 104000,
+    description: hoopsBlackBeanie,
+  });
+
+  assert.equal(hit?.product_id, '102028-001');
+  assert.equal(hit?.brand, 'Rhone');
+  assert.equal(hit?.provenance, 'creator_verified');
+  assert.ok(hit?.destination.includes('mens-emerson-beanie_black'));
+});
+
+test('Hoops Tonight sweater seed does not fire for a non-apparel click', () => {
+  const miss = mappingMod.lookupVerifiedProductMapping({
+    mappings: seedMod.ALPHA_VERIFIED_PRODUCT_SEEDS,
+    allowTestFixtures: false,
+    platform: 'youtube',
+    contentRef: 'lDTLniXluIc',
+    timestampMs: 104000,
+    description: { ...hoopsRibSweater, category: 'electronics', subcategory: 'microphone', style_attributes: [], distinctive_features: [], shape_silhouette: [], search_terms: ['microphone'] },
+  });
+  assert.equal(miss, null);
+});
