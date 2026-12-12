@@ -71,6 +71,29 @@ export async function learningImage(env: VerifiedProductLedgerEnv, key: string, 
   return (await verifiedLedgerRequest<{ image: CatalogImage | null }>(env, '/learning/asset-get', { key, public_only: publicOnly }))?.image ?? null;
 }
 
+/**
+ * One reader per click. Only catalog assets may enter a comparison. Share
+ * in-flight reads and successful results across rounds, never across requests.
+ * The retention cap affects caching only, not which candidates get compared.
+ */
+export function catalogAssetReader(env: VerifiedProductLedgerEnv) {
+  const pending = new Map<string, Promise<CatalogImage | null>>();
+  let retained = 0;
+  return (key: string): Promise<CatalogImage | null> => {
+    if (!/^[a-f0-9]{64}$/.test(key)) return Promise.resolve(null);
+    const hit = pending.get(key);
+    if (hit) return hit;
+    const read = learningImage(env, key, true).catch(() => null);
+    if (pending.size >= 24) return read;
+    pending.set(key, read);
+    void read.then(image => {
+      if (!image || retained + image.data.length > 4 * 1024 * 1024) pending.delete(key);
+      else retained += image.data.length;
+    });
+    return read;
+  };
+}
+
 /** Fail the entire validation pass on missing SKU/reference; never silently compress or drop a link. */
 export async function preparePartnerRoster(
   env: VerifiedProductLedgerEnv,

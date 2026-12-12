@@ -424,3 +424,49 @@ test('SKU-only import fails closed when no authentic image can be recovered', as
     input([{sku:'M14526',destination:'https://catalog.shop/products/trunkie-M14526'}]),
     depsNoImage,'test-brave-key'), /reference image missing/);
 });
+
+test('catalog reads share in-flight and repeated assets only within the click, never private crops', async () => {
+  const { env } = environment();
+  const key = await learning.cacheLearningImage(env, catalog, 'catalog');
+  const privateKey = await learning.cacheLearningImage(env, crop, 'observation');
+  const stub = env.VERIFIED_PRODUCT_LEDGER.get();
+  let reads = 0;
+  env.VERIFIED_PRODUCT_LEDGER.get = () => ({fetch: (...args) => { reads++; return stub.fetch(...args); }});
+  const read = learning.catalogAssetReader(env);
+  const [first, second] = await Promise.all([read(key), read(key)]);
+  assert.equal(first.data, catalog.data);
+  assert.equal(second.data, catalog.data);
+  assert.equal((await read(key)).data, catalog.data);
+  assert.equal(reads,1);
+  assert.equal(await read(privateKey), null);
+  assert.equal(await read('invalid'), null);
+  assert.equal(reads,2);
+  assert.equal((await learning.catalogAssetReader(env)(key)).data,catalog.data);
+  assert.equal(reads,3);
+});
+
+test('another video verifies the stored catalog bytes without an HTTP self-fetch', async () => {
+  const {env}=environment();
+  const rows=await learning.preparePartnerRoster(env,'https://api.scoop.shop',input([offer('Northwind','V123')]),deps);
+  await learning.ingestPartnerRoster(env,rows);
+  env.GEMINI_API_KEY='test-only';
+  let verified=0;
+  const hosts=[];
+  const server=loadModule(new URL('../src/server.ts',import.meta.url).pathname,{
+    console:{error(){},warn(){}},
+    fetch:async (url,opts)=>{
+      const host=new URL(url).hostname;
+      hosts.push(host);
+      if(host!=='generativelanguage.googleapis.com')throw Error('external request');
+      if(opts.body.includes(catalog.data))verified++;
+      return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({source:visual(.1).source,candidates:[
+        {index:0,attributes:visual(.1).candidate,similarity:.1,confidence:.98,matching_details:[]}]})}]}}]});
+    }
+  });
+  const response=await server.default.fetch(new Request('https://api.scoop.shop/resolve-products',{method:'POST',
+    headers:{'content-type':'application/json'},body:JSON.stringify({description:{...description,model_candidate:'Northwind'},
+    context:{platform:'youtube',content_ref:'unrelated-B',timestamp_ms:3000},source_image:'data:image/png;base64,'+crop.data})}),env);
+  assert.equal(verified,1,JSON.stringify(hosts));
+  assert.ok(!hosts.includes('api.scoop.shop'));
+  assert.ok(!(await response.json()).verified_mapping?.hit);
+});

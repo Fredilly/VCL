@@ -46,7 +46,7 @@ import { ALPHA_VERIFIED_PRODUCT_SEEDS, alphaVerifiedCanonicalRowsForContent, alp
 import { buildRosterManifest, parseRosterIntake, parseVideoRef, renderIntakeCsv, renderIntakeReview, resolveRosterIntake, summarizeIntake, type IntakeDefaults, type IntakeDependencies, type IntakeItem, type IntakeSearchHit, type ResolvedIntakeItem } from './roster-intake.js';
 import { fetchPartnerCatalogMetadata } from './partner-catalog.js';
 import { fetchCatalogImage } from './candidate-images.js';
-import { preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
+import { preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, catalogAssetReader, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
 import { verifiedLedgerRequest } from './verified-product-ledger.js';
 import { preserveTrackingParams } from './affiliate-url.js';
 import { createBudgetedAiBinding, ledgerBudgetHooks, reservationFor } from './ai-budget.js';
@@ -1226,6 +1226,7 @@ async function confirmSameVideoReuseWithImage(
   candidates: SameVideoCanonicalCandidate[],
   ledger: SubrequestLedger = createSubrequestLedger(),
   localReferenceHost?: string,
+  readAsset = catalogAssetReader(env),
 ): Promise<SameVideoVisualCheck> {
   const noDecision: SameVideoReuseDecision = {
     mapping: null,
@@ -1271,7 +1272,6 @@ async function confirmSameVideoReuseWithImage(
   const seen = rosterVerifierDescription(description);
   // Reference images live in this Worker's own asset store; reading them directly
   // avoids an HTTPS round-trip to ourselves, which is where roster rows were dying.
-  const readAsset = (assetKey: string) => learningImage(env, assetKey, true);
   const verifierConfig = { ...verifierOptions(env, useOpenRouter), pixelOnlySource: true, readAsset,
     maxTokens: Number(env.VERIFIER_MAX_TOKENS ?? '') || 3000,
     batchSize: Number(env.VERIFIER_BATCH_SIZE ?? '') || 6 };
@@ -1946,7 +1946,9 @@ async function confirmCrossVideoReuseWithImage(
   context: ProductContext | undefined,
   sourceImage: ReturnType<typeof parseSourceImage>,
   excludeCanonicalKeys: Set<string> = new Set(),
-  retrievalAction: CanonicalRetrievalAction = 'HYBRID',
+  retrievalAction: CanonicalRetrievalAction,
+  ledger: SubrequestLedger,
+  readAsset: ReturnType<typeof catalogAssetReader>,
 ): Promise<CrossVideoVisualCheck> {
   const noDecision: CrossVideoReuseDecision = {
     identity: null,
@@ -2032,8 +2034,8 @@ async function confirmCrossVideoReuseWithImage(
     description,
     rows.map((row) => row.product),
     context,
-    imageRequestBudget(),
-    verifierOptions(env, useOpenRouter),
+    { ...imageRequestBudget(), ledger },
+    { ...verifierOptions(env, useOpenRouter), ...(env.VERIFIED_PRODUCT_LEDGER ? { readAsset } : {}) },
   ).catch(() => null);
   if (!images) {
     return {
@@ -3440,6 +3442,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // and commerce request draws from it, so the roster cannot quietly cost more
       // subrequests than the platform allows.
       const ledger = createSubrequestLedger();
+      const readCatalogAsset = catalogAssetReader(env);
       const verifiedResolutionStarted = Date.now();
       let durableMappings = await durableVerifiedMappings(env, context?.platform ?? null, contentRef).catch(() => []);
       if (durableMappings.some((mapping) => mapping.provenance === 'admin_verified' && !mapping.canonical_key)) {
@@ -3606,6 +3609,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             // the client used is not necessarily the host this worker answers for.
             // The reference origin, when set, is the one that serves the images.
             env.REFERENCE_ORIGIN ? new URL(env.REFERENCE_ORIGIN).host : new URL(request.url).host,
+            readCatalogAsset,
           );
         }
         sameVideoReuse = sameVideoVisualCheck.decision;
@@ -3653,6 +3657,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           sourceImage,
           sameVideoCanonicalKeys,
           canonicalRetrievalAction,
+          ledger,
+          readCatalogAsset,
         );
         crossVideoReuse = crossVideoVisualCheck.decision;
         if (crossVideoReuse.identity && (crossVideoReuse.equivalent_canonical_keys?.length ?? 0) > 1) {
