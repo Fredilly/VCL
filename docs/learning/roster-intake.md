@@ -143,3 +143,22 @@ Admin-only `POST /roster-intake` with `action`:
 - `manifest` — `{ video, items, warnings }` → `{ summary, manifest, review_markdown, roster_csv }`
 
 The CLI drives these in order, keeping each resolve call to at most 8 products and 16 links. Resolve spends merchant search quota only for products missing an offer or an image.
+
+## Reusing a reviewed catalog locally
+
+After building the API, use a current, trusted partner export with an offers array. Each entry needs destination, sku, title, brand, object_type and image_reference. The operator supplying this snapshot is responsible for authorization, review and revocations. The file format authenticates neither origin nor review.
+
+```
+node tools/roster-intake.mjs VIDEO LIST --local --reviewed-catalog reviewed.json
+node tools/preview-rosters.mjs reviewed.json NEW-directory VIDEO1 LIST1 VIDEO2 LIST2
+```
+
+The second command accepts up to ten explicit lists. It writes separate review files and a summary. It never fetches videos or publishes rosters. Keep private results outside source control. A catalog is limited to 2 MB and 1,000 offers. Each list retains the existing row and fetch limits. The process remembers at most 100 successful image load checks for 60 seconds by full URL. No image bytes are cached between checks. Each seller page is checked again. Prices, stock, prior appearance, time windows and shopping destinations are never copied from the snapshot. Corrections take effect by starting a new session with the current snapshot.
+
+Only a unique matching destination, current seller SKU, in-stock page and consistent supplied fields allow gap filling. Video-local IDs and duplicate links are excluded. Family records use a family: prefix. Their photos can appear in a separate reviewer appendix on ambiguous pages, limited to 100 checks per session. They never supply a variant or earn READY credit. A loaded image is a transport check. A reviewer must still check that it depicts the intended product. Automatic import and evaluation export are disabled with the catalog option.
+
+### Development observations, 2026-12-12
+
+Local public seller checks on the Gate 3 fixtures produced zero READY across Nike (4), Apple (3) and Zara (3). All ten lacked resolvable SKUs. Four links had been removed and one Apple image loaded. These illustrative links do not measure general accuracy.
+
+A private development control used only the ten destination URLs from the existing Fabrique list. Two products had variant evidence, eight had ambiguous family pages. Without the catalog, two images loaded. With the snapshot, two remained READY and eight additional family images became available for review. The first enriched preview required ten image checks and 18.818 seconds. An immediate repetition required zero new image checks and 7.648 seconds. Each preview performed ten seller checks. The first pass incurred eight additional image checks over the two-image baseline. Network effects are uncontrolled. This single repeated video establishes neither independent creator performance nor a change in verified-result cost. No paid inference, publication or Durable Object writes were involved.
