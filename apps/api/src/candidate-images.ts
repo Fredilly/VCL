@@ -365,18 +365,25 @@ const pixelSourceResponseSchema = { ...responseSchema, properties: { ...response
   source: { type: 'OBJECT', properties: Object.fromEntries(attributes.map((key) => [key, pixelSourceObservationSchema])), required: [...attributes] } } };
 // The same contract as standard JSON Schema, for OpenRouter structured outputs:
 // nothing optional, nothing extra, so a strict provider cannot omit a key.
-const jsonObservation = (basis: string[]) => ({ type: 'object', additionalProperties: false, properties: {
-  value: { type: ['string', 'null'] }, confidence: { type: 'number' }, basis: { type: 'string', enum: basis },
+const jsonObservation = (basis: string[], compact: boolean) => ({ type: 'object', additionalProperties: false, properties: {
+  value: { type: compact ? 'string' : ['string', 'null'] }, confidence: { type: 'number' }, basis: { type: 'string', enum: basis },
 }, required: ['value', 'confidence', 'basis'] });
-const jsonEvidence = (basis: string[]) => ({ type: 'object', additionalProperties: false,
-  properties: Object.fromEntries(attributes.map((key) => [key, jsonObservation(basis)])), required: [...attributes] });
-export const VERIFIER_JSON_SCHEMA = { type: 'object', additionalProperties: false, properties: {
-  source: jsonEvidence(['image']),
+function jsonEvidence(basis: string[], compact: boolean) {
+  const observation = jsonObservation(basis, compact);
+  const field = compact ? { anyOf: [{ type: 'null' }, observation] } : observation;
+  return { type: 'object', additionalProperties: false,
+    properties: Object.fromEntries(attributes.map(key => [key, field])), required: [...attributes] };
+}
+
+const verifierSchema = (compact: boolean) => ({ type: 'object', additionalProperties: false, properties: {
+  source: jsonEvidence(['image'], compact),
   candidates: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
-    index: { type: 'integer' }, attributes: jsonEvidence(['image', 'metadata']), similarity: { type: 'number' }, confidence: { type: 'number' },
+    index: { type: 'integer' }, attributes: jsonEvidence(['image', 'metadata'], compact), similarity: { type: 'number' }, confidence: { type: 'number' },
     matching_details: { type: 'array', items: { type: 'string' } },
   }, required: ['index', 'attributes', 'similarity', 'confidence', 'matching_details'] } },
-}, required: ['source', 'candidates'] };
+}, required: ['source', 'candidates'] });
+export const VERIFIER_JSON_SCHEMA = verifierSchema(false);
+const COMPACT_SCHEMA = verifierSchema(true);
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -551,6 +558,7 @@ export type VerifierOptions = {
   pixelOnlySource?: boolean;
   /** With pixelOnlySource on OpenRouter: false keeps plain JSON mode (for comparison runs). */
   structuredOutput?: boolean;
+  compactUnknowns?: boolean;
 };
 
 const HEAD_TO_HEAD_SUFFIX = ` The numbered candidates are close alternatives from one product list, and at most one of them is the selected object. Judge each on its own against the crop. Look for what separates them: size and proportions, colour, pattern, material, hardware, handles and straps, closures. Give high similarity only to a candidate whose distinguishing details are actually visible in the crop; when the crop cannot tell two candidates apart, give both the same moderate similarity and low confidence.`;
@@ -765,7 +773,11 @@ export async function compareCandidateImages(
           // Read once: a concurrent batch may switch the shared flag mid-request.
           const structured = structuredOutput;
           const base = options.headToHead ? INSTRUCTIONS + HEAD_TO_HEAD_SUFFIX : INSTRUCTIONS;
-          const system = recovery ? base + RECOVERY_SUFFIX : base;
+          // A null observation carries no evidence. Keep all ten keys and
+          // require the original value, basis and confidence for every reading.
+          const compact = structured && options.compactUnknowns === true;
+          const instructions = compact ? base + ' When an attribute value is null, write the attribute key with JSON null instead of an object. Keep every non-null observation, even at low confidence, with its value, basis and confidence.' : base;
+          const system = recovery ? instructions + RECOVERY_SUFFIX : instructions;
           const response = verificationProvider === 'openrouter'
             ? await fetch(options.gateway?.provider === 'openrouter'
               ? aiGatewayEndpoint(options.gateway, 'chat/completions')
@@ -797,7 +809,7 @@ export async function compareCandidateImages(
                       : { data_collection: 'deny', zdr: true },
                   } : {}),
                   response_format: structured
-                    ? { type: 'json_schema', json_schema: { name: 'candidate_comparison', strict: true, schema: VERIFIER_JSON_SCHEMA } }
+                    ? { type: 'json_schema', json_schema: { name: 'candidate_comparison', strict: true, schema: compact ? COMPACT_SCHEMA : VERIFIER_JSON_SCHEMA } }
                     : { type: 'json_object' },
                   temperature: 0,
                   max_tokens: verifierMaxTokens,
