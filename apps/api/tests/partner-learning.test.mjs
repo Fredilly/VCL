@@ -424,3 +424,48 @@ test('SKU-only import fails closed when no authentic image can be recovered', as
     input([{sku:'M14526',destination:'https://catalog.shop/products/trunkie-M14526'}]),
     depsNoImage,'test-brave-key'), /reference image missing/);
 });
+
+test('catalog roster reuses only an exact public variant and leaves previous video evidence behind', async () => {
+  const { env } = environment();
+  const origin = 'https://api.scoop.shop';
+  const original = { ...offer('Atlas', 'A-01'), price: '80', currency: 'USD',
+    candidate_window_start_ms: 100, candidate_window_end_ms: 900 };
+  const rows = await learning.preparePartnerRoster(env, origin, input([original]), deps);
+  await learning.ingestPartnerRoster(env, rows);
+  const { sku, brand, destination } = original;
+  const row = { sku, brand, destination };
+  const attach = offers => learning.ingestCatalogRoster(env, origin, { platform: 'youtube', content_ref: 'video-B', offers });
+  for (const invalid of [{ sku: 'A01' }, { brand: 'Different' }, { destination: destination.toLowerCase() },
+    { image_reference: original.image_reference }, { variant_id: 'other' }, { identity_scope: 'video_local' }]) {
+    await assert.rejects(attach([{ ...row, ...invalid }]));
+  }
+  await assert.rejects(attach([row, { ...row, sku: 'wrong' }]));
+  await assert.rejects(attach([row, row]));
+  assert.equal((await ledgerMod.durableVerifiedMappings(env, 'youtube', 'video-B')).length, 0);
+  const paths = [];
+  const stub = env.VERIFIED_PRODUCT_LEDGER.get();
+  env.VERIFIED_PRODUCT_LEDGER.get = () => ({ fetch: (url, options) => {
+    paths.push(new URL(url).pathname);
+    return stub.fetch(url, options);
+  } });
+  assert.equal(await attach([row]), 1);
+  assert.equal(paths.length, 3);
+  assert.ok(!paths.includes('/canonical/upsert') && !paths.includes('/learning/asset-put'));
+  const [copy] = await ledgerMod.durableVerifiedMappings(env, 'youtube', 'video-B');
+  assert.equal(copy.canonical_key, rows[0].identity.canonical_key);
+  assert.equal(copy.image_reference, rows[0].mapping.image_reference);
+  assert.equal(copy.variant_id, sku);
+  assert.equal(copy.scope, 'entire_video');
+  assert.ok(copy.price == null && copy.candidate_window_start_ms == null && copy.candidate_window_end_ms == null);
+});
+
+test('catalog roster cannot use a private observation or a missing reference', async () => {
+  const { env } = environment();
+  const origin = 'https://api.scoop.shop';
+  const { sku, brand, destination } = offer('Atlas', 'A-02');
+  const [row] = await learning.preparePartnerRoster(env, origin, input([offer('Atlas', sku)]), deps);
+  const key = await learning.cacheLearningImage(env, crop, 'observation');
+  row.identity.merchant_refs[0].image_reference = origin + '/product-reference/' + key;
+  await ledgerMod.persistCanonicalProductIdentity(env, row.identity);
+  await assert.rejects(learning.ingestCatalogRoster(env, origin, input([{ sku, brand, destination }])), /public catalog/);
+});
