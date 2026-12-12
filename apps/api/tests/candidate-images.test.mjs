@@ -864,3 +864,26 @@ test('a 3000-token ceiling uses smaller batches so replies are not truncated', a
   assert.equal(sizes.length, 3, 'twelve candidates at four per batch is three calls');
   assert.equal(sizes.length, 3, 'four candidates per call under a 3000-token ceiling');
 });
+
+test('compact unknowns preserve observed attributes and cannot supply missing image evidence', async () => {
+  const { candidate, description, comparison } = example(apparelCases[0]);
+  const bodies = [];
+  const mod = loadModule(filename, { fetch: async (url, options) => {
+    if (!String(url).includes('openrouter.ai')) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
+    bodies.push(JSON.parse(options.body));
+    const source = bodies.length === 1 ? { ...comparison.source, model: null } : { model: null };
+    const row = { index: 0, attributes: { ...comparison.candidate, model: null },
+      similarity: .98, confidence: .98, matching_details: ['matching two tone pattern'] };
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ source, candidates: [row] }) } }] });
+  } });
+  const run = () => mod.compareCandidateImages('k', 'some/model', image, description, [candidate], undefined, undefined,
+    { provider: 'openrouter', pixelOnlySource: true, compactUnknowns: true, maxAttempts: 1 });
+  assert.equal((await run()).compared, 1);
+  const schema = bodies[0].response_format.json_schema.schema;
+  assert.equal(schema.properties.source.required.length, 10);
+  const [missing, observed] = schema.properties.source.properties.model.anyOf;
+  assert.equal(missing.type, 'null');
+  assert.deepEqual(observed.properties.basis.enum, ['image']);
+  assert.deepEqual(observed.required, ['value', 'confidence', 'basis']);
+  assert.equal((await run()).compared, 0);
+});
