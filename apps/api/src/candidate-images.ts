@@ -431,7 +431,18 @@ function parseEvidence(value: unknown, source: boolean): Evidence {
   return out;
 }
 
-export function parseComparisons(value: unknown, count: number, diagnostics?: ComparisonDiagnostic[]): Map<number, ImageComparison> {
+// A catalog noun may be outside the category dictionary. Require independent
+// agreement on the actual words before normalization discards unknown types.
+function visualSubtype(block: unknown): string | null {
+  const observation = record(record(block)?.subtype);
+  if (observation?.basis !== 'image' || (probability(observation.confidence) ?? 0) < .9
+    || typeof observation.value !== 'string' || observation.value.length > 120) return null;
+  const name = observation.value.toLowerCase().trim().replace(/[-_\s]+/g, ' ');
+  return name.length >= 3 && !/^(unknown|unclear|none|null|n a|n\/a|not visible|object|product|item|other)$/.test(name)
+    ? name : null;
+}
+
+export function parseComparisons(value: unknown, count: number, diagnostics?: ComparisonDiagnostic[], requireMatchingSubtypes = false): Map<number, ImageComparison> {
   const out = new Map<number, ImageComparison>();
   const object = record(value);
   // Providers wrap the list differently: accept the documented key and the
@@ -466,6 +477,13 @@ export function parseComparisons(value: unknown, count: number, diagnostics?: Co
     const similarity = probability(item?.similarity);
     const confidence = probability(item?.confidence);
     if (similarity === null || confidence === null) { diagnostics?.push('confidence'); continue; }
+    if (requireMatchingSubtypes) {
+      const subtype = visualSubtype(rawSource);
+      if (!subtype || subtype !== visualSubtype(item?.attributes ?? item?.evidence)) {
+        diagnostics?.push('attributes');
+        continue;
+      }
+    }
     const candidate = parseEvidence(item?.attributes ?? item?.evidence, false);
     if (!Object.keys(candidate).length) { diagnostics?.push('attributes'); continue; }
     const details = Array.isArray(item?.matching_details) ? item.matching_details
@@ -549,6 +567,7 @@ export type VerifierOptions = {
    * OpenRouter the request also asks for schema-enforced output.
    */
   pixelOnlySource?: boolean;
+  requireMatchingSubtypes?: boolean;
   /** With pixelOnlySource on OpenRouter: false keeps plain JSON mode (for comparison runs). */
   structuredOutput?: boolean;
 };
@@ -765,7 +784,10 @@ export async function compareCandidateImages(
           // Read once: a concurrent batch may switch the shared flag mid-request.
           const structured = structuredOutput;
           const base = options.headToHead ? INSTRUCTIONS + HEAD_TO_HEAD_SUFFIX : INSTRUCTIONS;
-          const system = recovery ? base + RECOVERY_SUFFIX : base;
+          const instructions = options.requireMatchingSubtypes
+            ? base + ' For every product category, use subtype for the specific kind of physical object visible in each image, such as a floor lamp, espresso machine or hiking boot. The examples above are not a closed list. Name the object in plain words without brand or model. Distinguish accessories and packaging from the product. Read each image independently. If unclear, use null.'
+            : base;
+          const system = recovery ? instructions + RECOVERY_SUFFIX : instructions;
           const response = verificationProvider === 'openrouter'
             ? await fetch(options.gateway?.provider === 'openrouter'
               ? aiGatewayEndpoint(options.gateway, 'chat/completions')
@@ -943,7 +965,7 @@ export async function compareCandidateImages(
           }
           let attemptParsed: Map<number, ImageComparison>;
           try {
-            attemptParsed = parseComparisons(parseModelJson(result.text), images.length, diagnostics);
+            attemptParsed = parseComparisons(parseModelJson(result.text), images.length, diagnostics, options.requireMatchingSubtypes);
           } catch {
             reason = 'model_json';
             if (attempt + 1 < maxAttempts) failure('model_json_retry');

@@ -38,7 +38,7 @@ import { advancingRosterFamiliesCapped, interleaveFamilyRepresentatives, confirm
 import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, reuseVerifiedAppearance, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
 import { shortHash } from './roster-outline.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
-import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
+import { uniqueCatalogModel, confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
 import { authorizeAdminSession, createAdminInvite, createBootstrapAdmin, redeemAdminInvite, auditAdminAction, type AdminAccessNamespaceLike } from './admin-access.js';
 import { fetchProductPageMetadata } from './product-page-enrichment.js';
 import { recoverVerifiedProductImage } from './verified-image-recovery.js';
@@ -69,6 +69,7 @@ export interface Env {
   GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
   VISION_PROVIDER?: string;
+  CROSS_VIDEO_MODEL_SUGGESTION?: string;
   OPENROUTER_BASE_URL?: string;
   PRIVACY_FALLBACK_MODEL?: string;
   REFERENCE_ORIGIN?: string;
@@ -1910,6 +1911,7 @@ async function confirmSameVideoReuseWithImage(
 
 
 type CrossVideoVisualCheck = {
+  suggestion?: ProductCandidate;
   decision: CrossVideoReuseDecision;
   compared: number;
   failures: number;
@@ -1947,6 +1949,7 @@ async function confirmCrossVideoReuseWithImage(
   sourceImage: ReturnType<typeof parseSourceImage>,
   excludeCanonicalKeys: Set<string> = new Set(),
   retrievalAction: CanonicalRetrievalAction = 'HYBRID',
+  allowSuggestion = false,
 ): Promise<CrossVideoVisualCheck> {
   const noDecision: CrossVideoReuseDecision = {
     identity: null,
@@ -1991,6 +1994,11 @@ async function confirmCrossVideoReuseWithImage(
   }
   const identities = [...identityMap.values()];
   const candidates = crossVideoCanonicalCandidates({ description, identities });
+  const suggestion = !candidates.length && allowSuggestion && paths.some(path => path === 'MODEL')
+    && env.CROSS_VIDEO_MODEL_SUGGESTION === 'true' && durableIdentities.length < 24
+    ? uniqueCatalogModel(description, identities) : null;
+  if (suggestion) candidates.push({ identity: suggestion, canonical_key: suggestion.canonical_key,
+    confidence: 0, reason: 'model_candidate' });
   if (!candidates.length) return empty;
 
   const rows = candidates.slice(0, 8).flatMap((candidate) => {
@@ -2029,11 +2037,11 @@ async function confirmCrossVideoReuseWithImage(
     key,
     model,
     sourceImage,
-    description,
+    suggestion ? normalizeObjectDescription({}) : description,
     rows.map((row) => row.product),
-    context,
+    suggestion ? undefined : context,
     imageRequestBudget(),
-    verifierOptions(env, useOpenRouter),
+    { ...verifierOptions(env, useOpenRouter), ...(suggestion ? { pixelOnlySource: true, requireMatchingSubtypes: true } : {}) },
   ).catch(() => null);
   if (!images) {
     return {
@@ -2049,8 +2057,22 @@ async function confirmCrossVideoReuseWithImage(
     const comparison = images.comparisons.get(candidateKey(row.product));
     if (comparison) comparisons.set(row.candidate.canonical_key!, comparison);
   }
+  const checked = confirmCrossVideoVisual(rows.map((row) => row.candidate), comparisons);
+  const comparison = suggestion && comparisons.get(suggestion.canonical_key);
+  const admitted = comparison && checked.identity
+    && !criticalContradictionKey(comparison);
   return {
-    decision: confirmCrossVideoVisual(rows.map((row) => row.candidate), comparisons),
+    decision: suggestion ? { ...noDecision, reason: admitted ? 'model_candidate' : 'visual_rejected' } : checked,
+    ...(admitted ? { suggestion: {
+      ...rows[0].product,
+      id: 'catalog-suggestion:' + suggestion.canonical_key,
+      provenance: 'catalog_suggestion',
+      result_class: 'SIMILAR' as const, relationship: 'SIMILAR' as const,
+      verification_status: 'multimodal' as const,
+      verification_image_similarity: comparison.similarity,
+      verification_image_confidence: comparison.confidence,
+      verification_reasons: ['Visually similar to a catalog product from another video'],
+    } } : {}),
     compared: images.compared,
     failures: images.failures,
     failure_reasons: images.failure_reasons ?? {},
@@ -3653,6 +3675,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           sourceImage,
           sameVideoCanonicalKeys,
           canonicalRetrievalAction,
+          !canonicalRows.length && !durableMappings.length && !reviewedNegatives.length,
         );
         crossVideoReuse = crossVideoVisualCheck.decision;
         if (crossVideoReuse.identity && (crossVideoReuse.equivalent_canonical_keys?.length ?? 0) > 1) {
@@ -4057,6 +4080,12 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (dropped > 0) {
         resolved.verification.contradictions['related_without_identity_evidence'] =
           (resolved.verification.contradictions['related_without_identity_evidence'] ?? 0) + dropped;
+      }
+      const catalogSuggestion = crossVideoVisualCheck.suggestion;
+      if (catalogSuggestion && !rosterSuggestions.length &&
+        !resolved.products.some(product => product.destination === catalogSuggestion.destination || product.result_class === 'EXACT')) {
+        resolved.products.unshift(catalogSuggestion);
+        if (resolved.state === 'NO_RESULTS') resolved.state = 'RESULTS';
       }
       if (rosterSuggestions.length) {
         const suggested = new Set(rosterSuggestions.map(product => product.destination));
