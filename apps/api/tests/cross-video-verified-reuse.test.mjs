@@ -196,3 +196,26 @@ test('partial stored OCR can still nominate a canonical product from its verifie
   assert.equal(candidates[0].canonical_key, identity.canonical_key);
   assert.equal(candidates[0].reason, 'distinctive_text_candidate');
 });
+
+test('printed model nominations require grounded, complete text and still require visual confirmation', () => {
+  const product = { ...identity, title:'Example AX22', model:'AX22', brand:'Example', visible_text:[], logos_markings:[] };
+  const nominate = (text, changes={}, overrides={}, enabled=true) => mod.crossVideoCanonicalCandidates({
+    identities:[{...product,...changes}], allowPrintedModel:enabled,
+    description:{...description, visible_text:[text], logos_markings:[], search_terms:[], ...overrides},
+  });
+  for (const line of ['Example AX22','AX22 Example']) {
+    const candidates = nominate(line);
+    assert.equal(candidates.length,1);
+    assert.equal(mod.confirmCrossVideoVisual(candidates,new Map()).identity,null);
+  }
+  assert.equal(nominate('Example AX22',{}, {},false).length,0);
+  for (const line of ['AX22','Example AX220','Example AX22 Pro','Example AX2Z'])
+    assert.equal(nominate(line).length,0);
+  assert.equal(nominate('',{}, {search_terms:['Example AX22']}).length,0);
+  assert.equal(nominate('Example AX22',{identity_scope:'video_local'}).length,0);
+  assert.equal(nominate('Example AX22',{}, {brand_candidate:'Other'}).length,0);
+  assert.equal(nominate('Example AX22',{}, {model_candidate:'AX23'}).length,0);
+  const named={model:'Orbit Classic',title:'Example Orbit Classic'};
+  assert.equal(nominate('Orbit Classic',named).length,1);
+  assert.equal(nominate('Orbit Classic',{...named,title:'Example Orbit Classic Pro'}).length,0);
+});

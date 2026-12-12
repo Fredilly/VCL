@@ -126,6 +126,7 @@ export interface Env {
   ALPHA_PILOT_BUDGET_USD?: string;
   GLOBAL_INFERENCE_BUDGET_USD?: string;
   GLOBAL_INFERENCE_LIFETIME_BUDGET_USD?: string;
+  CROSS_VIDEO_PRINTED_MODEL?: string;
   DECISION_ROUTER_MODE?: string;
   DECISION_ROUTER_TOP_K?: string;
   DECISION_ROUTER_MIN_CONFIDENCE?: string;
@@ -1990,7 +1991,8 @@ async function confirmCrossVideoReuseWithImage(
     if (!identityMap.has(identity.canonical_key)) identityMap.set(identity.canonical_key, identity);
   }
   const identities = [...identityMap.values()];
-  const candidates = crossVideoCanonicalCandidates({ description, identities });
+  const printedModel = env.CROSS_VIDEO_PRINTED_MODEL === 'true';
+  const candidates = crossVideoCanonicalCandidates({ description, identities, allowPrintedModel: printedModel });
   if (!candidates.length) return empty;
 
   const rows = candidates.slice(0, 8).flatMap((candidate) => {
@@ -2016,7 +2018,9 @@ async function confirmCrossVideoReuseWithImage(
       } as ProductCandidate,
     }];
   });
-  if (!rows.length) return { ...empty, decision: { ...noDecision, reason: 'visual_rejected' } };
+  if (!rows.length || (printedModel && rows.length !== candidates.length)) {
+    return { ...empty, decision: { ...noDecision, reason: 'visual_rejected' } };
+  }
 
   const visionRoute = env.VISION_PROVIDER === 'openrouter' ? openAIVisionCredentials(env) : null;
   const useOpenRouter = Boolean(visionRoute);
@@ -2050,7 +2054,9 @@ async function confirmCrossVideoReuseWithImage(
     if (comparison) comparisons.set(row.candidate.canonical_key!, comparison);
   }
   return {
-    decision: confirmCrossVideoVisual(rows.map((row) => row.candidate), comparisons),
+    decision: printedModel && comparisons.size !== rows.length
+      ? { ...noDecision, reason: 'visual_rejected' }
+      : confirmCrossVideoVisual(rows.map((row) => row.candidate), comparisons),
     compared: images.compared,
     failures: images.failures,
     failure_reasons: images.failure_reasons ?? {},

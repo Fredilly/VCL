@@ -402,3 +402,19 @@ test('a Video: preamble names the video even when the list parses flat', () => {
   assert.equal(items.length, 1);
 });
 
+
+test('separate catalog model survives intake and export without replacing the sellable variant', async () => {
+  const url='https://catalog.shop/variant-1';
+  const row={title:'Example camera',category:'camera',brand:'Example',model:'Orbit Classic',sku:'VAR-001',url};
+  const d=deps({pages:{[url]:{...lvPage,sku:row.sku,title:row.title,brand:row.brand,object_type:row.category}}});
+  const {items}=intake.parseRosterIntake([row]);
+  const resolved=await intake.resolveRosterIntake(items,d);
+  const offer=intake.buildRosterManifest({platform:'youtube',content_ref:'demo'},resolved).offers[0];
+  assert.equal(offer.model,row.model);
+  assert.equal(offer.sku,row.sku);
+  assert.equal(intake.parseRosterIntake(intake.renderIntakeCsv(resolved)).items[0].model,row.model);
+  const conflict=intake.parseRosterIntake([row,{...row,model:'Orbit Pro'},row]);
+  const [bad]=await intake.resolveRosterIntake(conflict.items,d);
+  assert.ok(bad.reasons.includes('model_conflict'));
+  assert.equal(bad.status,'NEEDS_REVIEW');
+});
