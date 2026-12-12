@@ -46,7 +46,7 @@ import { ALPHA_VERIFIED_PRODUCT_SEEDS, alphaVerifiedCanonicalRowsForContent, alp
 import { buildRosterManifest, parseRosterIntake, parseVideoRef, renderIntakeCsv, renderIntakeReview, resolveRosterIntake, summarizeIntake, type IntakeDefaults, type IntakeDependencies, type IntakeItem, type IntakeSearchHit, type ResolvedIntakeItem } from './roster-intake.js';
 import { fetchPartnerCatalogMetadata } from './partner-catalog.js';
 import { fetchCatalogImage } from './candidate-images.js';
-import { preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
+import { ingestCatalogRoster, preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
 import { verifiedLedgerRequest } from './verified-product-ledger.js';
 import { preserveTrackingParams } from './affiliate-url.js';
 import { createBudgetedAiBinding, ledgerBudgetHooks, reservationFor } from './ai-budget.js';
@@ -3232,15 +3232,24 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (!authorized.admin || !authorized.admin_id) return jsonResponse({ error: 'Unauthorized' }, 401);
       try {
         if (path === '/learning-export') return jsonResponse(await verifiedLedgerRequest(env, '/learning/export', {}));
-        const input = await request.json() as { platform: string; content_ref: string; offers: Array<RosterOfferInput | string> };
+        const input = await request.json() as { platform: string; content_ref: string; reuse_catalog?: boolean; offers: Array<RosterOfferInput | string> };
         // Reference images are served by this worker, so the origin baked into the
         // roster must be one this worker answers for. A deployment whose public
         // origin differs from the request URL (local dev, CI, preview) sets it
         // explicitly; production keeps using the request origin.
-        const rows = await preparePartnerRoster(env, env.REFERENCE_ORIGIN || new URL(request.url).origin, input, undefined, activeBraveKey(env));
-        await ingestPartnerRoster(env, rows);
-        await auditAdminAction(env, authorized.admin_id, 'partner_roster_ingested', { identities: rows.length, offers: input.offers.length, content_ref: input.content_ref });
-        return jsonResponse({ accepted: true, distinct_variants: rows.length, merchant_offers: input.offers.length, reference_ready: rows.length });
+        const origin = env.REFERENCE_ORIGIN || new URL(request.url).origin;
+        let count: number;
+        if (input.reuse_catalog !== undefined && typeof input.reuse_catalog !== 'boolean')
+          throw new Error('reuse_catalog must be a boolean');
+        if (input.reuse_catalog === true) {
+          count = await ingestCatalogRoster(env, origin, input);
+        } else {
+          const rows = await preparePartnerRoster(env, origin, input, undefined, activeBraveKey(env));
+          await ingestPartnerRoster(env, rows);
+          count = rows.length;
+        }
+        await auditAdminAction(env, authorized.admin_id, 'partner_roster_ingested', { identities: count, offers: input.offers.length, content_ref: input.content_ref });
+        return jsonResponse({ accepted: true, distinct_variants: count, merchant_offers: input.offers.length, reference_ready: count });
       } catch (error) {
         logSafeError(error);
         return jsonResponse({ error: error instanceof Error ? error.message : 'Roster ingestion failed' }, 422);
