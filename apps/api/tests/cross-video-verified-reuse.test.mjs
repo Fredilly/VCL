@@ -196,3 +196,14 @@ test('partial stored OCR can still nominate a canonical product from its verifie
   assert.equal(candidates[0].canonical_key, identity.canonical_key);
   assert.equal(candidates[0].reason, 'distinctive_text_candidate');
 });
+
+test('catalog model suggestion excludes ambiguous, local and contradicted records', () => {
+  const entry = { ...identity, brand: 'Fixture', model: 'Echo 42', object_type: 'loudspeaker' };
+  const seen = { ...description, brand_candidate: entry.brand, model_candidate: entry.model, subcategory: 'audio monitor' };
+  assert.equal(mod.uniqueCatalogModel(seen, [entry]), entry);
+  assert.equal(mod.uniqueCatalogModel(seen, [entry, { ...entry, canonical_key: 'variant' }]), null);
+  for (const change of [{ brand: null }, { model: null }, { identity_scope: 'video_local' },
+    { provenance: 'unverified' }, { relationship: 'SIMILAR' }, { color: 'white' }]) {
+    assert.equal(mod.uniqueCatalogModel(seen, [{ ...entry, ...change }]), null);
+  }
+});

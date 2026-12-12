@@ -424,3 +424,41 @@ test('SKU-only import fails closed when no authentic image can be recovered', as
     input([{sku:'M14526',destination:'https://catalog.shop/products/trunkie-M14526'}]),
     depsNoImage,'test-brave-key'), /reference image missing/);
 });
+
+test('a unique verified model under another catalog noun needs matching image subtypes and never writes a mapping', async () => {
+  const { env } = environment();
+  const item = { ...offer('Atlas 90', 'A'), brand: 'Fixture', title: 'Fixture Atlas 90', object_type: 'rucksack' };
+  await learning.ingestPartnerRoster(env, await learning.preparePartnerRoster(env, 'https://api.scoop.shop', input([item]), deps));
+  let server, calls = 0, basis = 'image', subtype = 'daypack';
+  server = loadModule(new URL('../src/server.ts', import.meta.url).pathname, { fetch: async (url, opts) => {
+    if (new URL(url).hostname === 'api.scoop.shop') return server.default.fetch(new Request(url, opts), env);
+    assert.equal(new URL(url).hostname, 'generativelanguage.googleapis.com');
+    calls++;
+    const evidence = (value, basis) => ({ ...visual(.98).source, subtype: { value, basis, confidence: .99 } });
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+      source: evidence('daypack', 'image'), candidates: [{ index: 0, attributes: evidence(subtype, basis),
+        similarity: .98, confidence: .98, matching_details: ['distinctive panel stitching and clasp construction'] }],
+    }) }] } }] });
+  } });
+  Object.assign(env, { BENCHMARK_MODE: 'true', GEMINI_API_KEY: 'test-only', VERIFIER_MAX_ATTEMPTS: '1' });
+  const click = async () => (await server.default.fetch(new Request('https://api.scoop.shop/resolve-products', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      description: { ...description, brand_candidate: item.brand, model_candidate: item.model, subcategory: 'daypack' },
+      context: { platform: 'youtube', content_ref: 'video-B', timestamp_ms: 7000 },
+      source_image: 'data:image/png;base64,' + crop.data }),
+  }), env)).json();
+  assert.equal((await click()).products.length, 0);
+  assert.equal(calls, 0);
+  env.CROSS_VIDEO_MODEL_SUGGESTION = 'true';
+  const result = await click();
+  assert.equal(calls, 1);
+  assert.equal(result.products[0]?.result_class, 'SIMILAR');
+  assert.equal(result.products[0].title, item.title);
+  assert.equal(result.verified_mapping.hit, false);
+  basis = 'metadata';
+  assert.equal((await click()).products.length, 0);
+  basis = 'image';
+  subtype = 'wallet';
+  assert.equal((await click()).products.length, 0);
+  assert.equal((await ledgerMod.durableVerifiedMappings(env, 'youtube', 'video-B')).length, 0);
+});

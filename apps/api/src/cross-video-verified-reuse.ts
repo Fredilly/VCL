@@ -94,6 +94,26 @@ export function crossVideoCanonicalCandidates(input: {
   });
 }
 
+/** A catalog noun and the vision provider's subtype can differ even for
+ * the same model. This separate path can only propose a visual comparison
+ * for a suggestion. Never pass its result to the mapping writer. */
+export function uniqueCatalogModel(
+  description: ObjectDescription, identities: CanonicalProductIdentity[],
+): CanonicalProductIdentity | null {
+  const brand = normalizeIdentityText(description.brand_candidate);
+  const model = normalizeIdentityText(description.model_candidate);
+  if (!brand || model.length < 4 || !description.subcategory) return null;
+  const matches = identities.filter(identity =>
+    normalizeIdentityText(identity.brand) === brand && normalizeIdentityText(identity.model) === model);
+  if (matches.length !== 1) return null;
+  const identity = matches[0];
+  if (identity.provenance !== 'admin_verified' || identity.identity_scope === 'video_local'
+    || identity.relationship !== 'EXACT' || !identity.object_type || objectCompatible(identity, description)) return null;
+  const expected = canonical('color', identity.color);
+  const observed = canonical('color', description.color);
+  return expected && observed && expected !== observed ? null : identity;
+}
+
 export function confirmCrossVideoVisual(
   candidates: CrossVideoReuseDecision[],
   comparisons: Map<string, ImageComparison>,
