@@ -784,7 +784,10 @@ export async function compareCandidateImages(
           // Read once: a concurrent batch may switch the shared flag mid-request.
           const structured = structuredOutput;
           const base = options.headToHead ? INSTRUCTIONS + HEAD_TO_HEAD_SUFFIX : INSTRUCTIONS;
-          const system = recovery ? base + RECOVERY_SUFFIX : base;
+          const instructions = options.requireMatchingSubtypes
+            ? base + ' For every product category, use subtype for the specific kind of physical object visible in each image, such as a floor lamp, espresso machine or hiking boot. The examples above are not a closed list. Name the object in plain words without brand or model. Distinguish accessories and packaging from the product. Read each image independently. If unclear, use null.'
+            : base;
+          const system = recovery ? instructions + RECOVERY_SUFFIX : instructions;
           const response = verificationProvider === 'openrouter'
             ? await fetch(options.gateway?.provider === 'openrouter'
               ? aiGatewayEndpoint(options.gateway, 'chat/completions')
