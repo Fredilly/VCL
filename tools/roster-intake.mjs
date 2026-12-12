@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { catalogLookup, readReviewedCatalog, withReviewedCatalog } from './reviewed-catalog.mjs';
 import { readListFile } from './roster-list-file.mjs';
 
 /**
@@ -49,6 +50,10 @@ export function parseArgs(argv) {
     if (arg === '--brand') options.brand = argv[++i] ?? null;
     else if (arg === '--object-type') options.objectType = argv[++i] ?? null;
     else if (arg === '--out') options.out = argv[++i] ?? null;
+    else if (arg === '--reviewed-catalog') {
+      options.catalog = argv[++i];
+      if (!options.catalog) throw Error('Missing reviewed catalog path');
+    }
     else if (arg === '--import') options.import = true;
     else if (arg === '--local') options.local = true;
     else if (arg === '--parse-only') options.parseOnly = true;
@@ -56,6 +61,8 @@ export function parseArgs(argv) {
     else if (arg.startsWith('--')) throw new Error(`Unknown option ${arg}`);
     else options.positional.push(arg);
   }
+  if (options.catalog && (!options.local || options.import || options.parseOnly || options.evaluationRoster))
+    throw Error('--reviewed-catalog is for local preview only');
   if (!options.positional.length || options.positional.length > 2) throw new Error(USAGE);
   // One argument is the list; the video is then read from the list itself.
   const [video, listFile] = options.positional.length === 2 ? options.positional : [null, options.positional[0]];
@@ -132,7 +139,7 @@ function poster(base, session) {
  * straight from this machine; there is no marketplace search without provider
  * keys, so rows that need one stay NEEDS_REVIEW.
  */
-export async function localPoster({ fetchPages = true, dist = new URL('../apps/api/dist/src/', import.meta.url) } = {}) {
+export async function localPoster({ fetchPages = true, catalogSnapshot, stats = {seller_checks:0,reference_candidates:0}, dist = new URL('../apps/api/dist/src/', import.meta.url) } = {}) {
   const load = async name => {
     const file = new URL(name, dist);
     if (!existsSync(fileURLToPath(file))) throw new Error('API build not found. Run: pnpm --filter @vcl/api build');
@@ -141,6 +148,9 @@ export async function localPoster({ fetchPages = true, dist = new URL('../apps/a
   const intake = await load('roster-intake.js');
   const replacement = await load('roster-seed-replacement.js');
   let deps = null;
+  let lookup;
+  const imagesChecked = new Map();
+  let familyBudget = 100;
   if (fetchPages) {
     const [catalog, images] = [await load('partner-catalog.js'), await load('candidate-images.js')];
     deps = {
@@ -148,6 +158,22 @@ export async function localPoster({ fetchPages = true, dist = new URL('../apps/a
       imageLoads: async url => Boolean(await images.fetchCatalogImage(url).catch(() => null)),
       search: async () => [],
     };
+    if (catalogSnapshot !== undefined) {
+      const outline = await load('roster-outline.js');
+      const check = deps.imageLoads;
+      stats.image_checks = stats.image_reuses = stats.family_checks = stats.family_previews = 0;
+      deps.imageLoads = async url => {
+        if ((imagesChecked.get(url) ?? 0) > performance.now()) {
+          stats.image_reuses++;
+          return true;
+        }
+        stats.image_checks++;
+        const ok = await check(url);
+        if (ok && imagesChecked.size < 100) imagesChecked.set(url, performance.now() + 60_000);
+        return ok;
+      };
+      lookup = catalogLookup(catalogSnapshot, images.safeImageUrl, outline.isGroupVariantId);
+    }
   }
   return async (path, body) => {
     if (path !== '/roster-intake') throw new Error('Importing needs the API: set SCOOP_API_URL and SCOOP_ADMIN_SESSION');
@@ -160,16 +186,44 @@ export async function localPoster({ fetchPages = true, dist = new URL('../apps/a
       return { video, ...parsed };
     }
     if (body.action === 'resolve') {
+      if (lookup) {
+        const eligible = new Set(body.items.filter(item => lookup(item)).map(item => item.urls[0]));
+        for (const item of body.items) if (!lookup(item)) for (const url of item.urls) eligible.delete(url);
+        const scoped = url => eligible.has(url) ? lookup({urls:[url]}) : null;
+        const checked = withReviewedCatalog(deps, scoped, stats);
+        const items = await intake.resolveRosterIntake(body.items, checked);
+        for (const [i,item] of items.entries()) {
+          const match = lookup(body.items[i]);
+          if (!match || !/^family:/i.test(match.sku) || item.status === 'READY' ||
+              item.verified_image || item.sku || item.offers.length !== 1 ||
+              item.offers[0].page !== 'ambiguous' || !familyBudget) continue;
+          familyBudget--;
+          stats.family_checks++;
+          if (await deps.imageLoads(match.image_reference)) {
+            // Separate review attachment. Never populate SKU, image, offer or mapping fields.
+            item.family_preview = {title:match.title, image:match.image_reference};
+            stats.family_previews++;
+          }
+        }
+        return { video: stated, items };
+      }
       return { video: stated, items: deps ? await intake.resolveRosterIntake(body.items, deps) : body.items.map(intake.uncheckedIntakeItem) };
     }
     // Hand-seeded rows already exist for some videos. The plan says which of
     // them the READY variants would replace; it is a draft and changes nothing.
     const plan = replacement.planSeedReplacement(stated, body.items);
+    const previews = body.items.filter(i=>i.family_preview);
+    const appendix = previews.length ? [
+      '', '## Family images for review', '',
+      'These photos cannot establish a variant. Confirm the exact variant before import.', '',
+      ...previews.map(i=>'Row '+i.index+' · [Family photo](<'+encodeURI(i.family_preview.image)+'>)'),
+      '',
+    ].join('\n') : '';
     return {
       video: stated,
       summary: intake.summarizeIntake(body.items),
       manifest: intake.buildRosterManifest(stated, body.items),
-      review_markdown: intake.renderIntakeReview(stated, body.items, body.warnings ?? []),
+      review_markdown: intake.renderIntakeReview(stated, body.items, body.warnings ?? []) + appendix,
       roster_csv: intake.renderIntakeCsv(body.items),
       seed_replacement_plan: plan.entries.length ? plan : null,
       evaluation_roster: replacement.rosterMappingsWithPlan(stated, body.items, plan, { applyDraft: true }),
@@ -187,21 +241,33 @@ async function main() {
   if (args.import && !hasApi) throw new Error('--import needs SCOOP_API_URL (HTTPS) and SCOOP_ADMIN_SESSION');
   if (args.import && args.parseOnly) throw new Error('--parse-only checks nothing, so there is nothing to import');
   if (args.evaluationRoster && !args.local) throw new Error('--evaluation-roster needs --local');
+  const started = performance.now();
   const list = readListFile(args.listFile);
+  const stats = {seller_checks:0,reference_candidates:0};
+  const catalogSnapshot = args.catalog ? readReviewedCatalog(args.catalog) : undefined;
   const defaults = { ...(args.brand ? { brand: args.brand } : {}), ...(args.objectType ? { object_type: args.objectType } : {}) };
   const apiPost = hasApi ? poster(base, session) : null;
-  const post = local ? await localPoster({ fetchPages: !args.parseOnly }) : apiPost;
+  const post = local ? await localPoster({ fetchPages: !args.parseOnly, catalogSnapshot, stats }) : apiPost;
   const result = await runRosterIntake({ video: args.video, list, defaults, importReady: args.import, post, importPost: apiPost ?? post });
-  const out = resolve(args.out ?? join('roster-intake', result.video.content_ref.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 80)));
+  const preview = {
+    elapsed_ms: Math.round(performance.now() - started),
+    loaded_references: args.parseOnly ? null : result.items.filter(i=>i.verified_image).length,
+    blockers: result.items.reduce((counts,item) => {
+      for (const reason of new Set(item.reasons.map(r=>r.split(':')[0]))) counts[reason]=(counts[reason]??0)+1;
+      return counts;
+    },{}),
+    ...(args.catalog ? { reviewed_catalog: stats } : {}),
+  };
+  const out = resolve(args.out ?? join('roster-intake', ...(args.catalog ? ['reviewed-preview'] : []), result.video.content_ref.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 80)));
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'review.md'), result.review_markdown);
   if (result.roster_csv) writeFileSync(join(out, 'roster.csv'), result.roster_csv);
   writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(result.manifest, null, 2)}\n`);
   if (result.seed_replacement_plan) writeFileSync(join(out, 'seed-replacement-plan.json'), `${JSON.stringify(result.seed_replacement_plan, null, 2)}\n`);
   if (args.evaluationRoster && result.evaluation_roster) writeFileSync(join(out, 'evaluation-roster.json'), `${JSON.stringify(result.evaluation_roster)}\n`);
-  writeFileSync(join(out, 'report.json'), `${JSON.stringify({ video: result.video, summary: result.summary, imported: result.imported, warnings: result.warnings, items: result.items }, null, 2)}\n`);
+  writeFileSync(join(out, 'report.json'), `${JSON.stringify({ preview, video: result.video, summary: result.summary, imported: result.imported, warnings: result.warnings, items: result.items }, null, 2)}\n`);
   console.log(JSON.stringify({
-    ...result.summary, imported: result.imported,
+    ...result.summary, preview, imported: result.imported,
     ...(result.seed_replacement_plan ? { seed_replacement: { status: result.seed_replacement_plan.status, ...result.seed_replacement_plan.summary } } : {}),
     review: join(out, 'review.md'),
   }, null, 2));
