@@ -42,6 +42,7 @@ function objectCompatible(identity: CanonicalProductIdentity, description: Objec
 export function crossVideoCanonicalCandidates(input: {
   description: ObjectDescription;
   identities: CanonicalProductIdentity[];
+  allowPrintedModel?: boolean;
 }): CrossVideoReuseDecision[] {
   const observedBrand = normalizeIdentityText(input.description.brand_candidate);
   const observedModel = normalizeIdentityText(input.description.model_candidate);
@@ -63,6 +64,21 @@ export function crossVideoCanonicalCandidates(input: {
     const expectedColor = canonical('color', identity.color);
     const observedColor = canonical('color', input.description.color);
     if (expectedColor && observedColor && expectedColor !== observedColor) return [];
+
+    // A short printed model code can be more specific than three title words.
+    // Never use generated search terms, subtitles or a substring of a longer code.
+    if (input.allowPrintedModel && !observedModel && expectedModel && expectedBrand &&
+        identity.identity_scope !== 'video_local' && identity.provenance === 'admin_verified') {
+      const lines = input.description.visible_text.map(normalizeIdentityText);
+      const brandedCode = /^[a-z0-9]{4,}$/.test(expectedModel) && /[a-z]/.test(expectedModel)
+        && /[0-9]/.test(expectedModel) && expectedBrand.length >= 3
+        && lines.some(line => line === expectedBrand + ' ' + expectedModel || line === expectedModel + ' ' + expectedBrand);
+      const fullName = new Set(words([expectedModel])).size >= 2 && lines.includes(expectedModel)
+        && normalizeIdentityText(identity.title) === expectedBrand + ' ' + expectedModel;
+      if (brandedCode || fullName) {
+        return [{ identity, canonical_key: identity.canonical_key, confidence: 0.86, reason: 'distinctive_text_candidate' }];
+      }
+    }
 
     if (expectedModel && observedModel && expectedModel === observedModel) {
       return [{
