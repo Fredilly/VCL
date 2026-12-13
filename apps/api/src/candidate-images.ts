@@ -625,7 +625,11 @@ export async function compareCandidateImages(
   // Batch size follows the completion reservation: six comparisons at 12000 tokens is
   // fine, six at 3000 truncates the reply. Four keeps a batch inside the ceiling while
   // leaving the family and variant rounds independent.
-  const batchSize = Math.max(1, Math.min(6, Math.trunc(options.batchSize ?? 6)));
+  // A second look must see the winner and rivals together. The initial
+  // comparison may be parallel, but independent scores cannot settle a tie.
+  if (options.headToHead && products.length > 6) throw new RangeError('Too many finalists for a joint comparison');
+  const batchSize = options.headToHead ? Math.max(1, products.length)
+    : Math.max(1, Math.min(6, Math.trunc(options.batchSize ?? 6)));
   const batches = Array.from({ length: Math.ceil(products.length / batchSize) }, (_, i) => products.slice(i * batchSize, i * batchSize + batchSize));
   // Pre-allocate budget in deterministic batch order before any concurrent work.
   // Earlier batches always receive verification slots first; if a batch fails and
