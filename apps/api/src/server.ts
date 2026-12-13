@@ -3694,6 +3694,11 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         }
       }
 
+      const visualFailureReasons = { ...sameVideoVisualCheck.failure_reasons };
+      for (const [reason, count] of Object.entries(crossVideoVisualCheck.failure_reasons)) {
+        visualFailureReasons[reason] = (visualFailureReasons[reason] ?? 0) + count;
+      }
+
       if (verifiedMapping) {
         const configuredProviders = commerceProviders(env);
         const refreshed = await refreshVerifiedOffers(configuredProviders, verifiedMapping, {
@@ -3793,7 +3798,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             light_escalations: 0,
             compared: sameVideoVisualCheck.compared + crossVideoVisualCheck.compared,
             image_failures: sameVideoVisualCheck.failures + crossVideoVisualCheck.failures,
-            image_failure_reasons: { ...sameVideoVisualCheck.failure_reasons, ...crossVideoVisualCheck.failure_reasons },
+            image_failure_reasons: visualFailureReasons,
             ...(sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing
               ? { billing: sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing }
               : {}),
@@ -3965,9 +3970,31 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         : routing?.commerce_action === 'SKIP'
           ? queries.slice(0, 1)
           : queries;
-      const started = Date.now();
       const markingVerifyV1 = record.benchmark_marking_verify_v1 === true;
       const resolved = await resolveProducts(routedProviders, routedQueries, fallbackDescription, env, context, sourceImage, compareCandidateImages, routing, markingVerifyV1, ledger);
+      // An abstention still spent verification time and provider calls. Count both
+      // stages before settling usage, even when a failed check has no token counts.
+      for (const check of [sameVideoVisualCheck, crossVideoVisualCheck]) {
+        if (check.usage) {
+          const usage = resolved.cost_usage.verification_usage;
+          usage.requests += check.usage.requests ?? 0;
+          usage.prompt_tokens += check.usage.prompt_tokens ?? 0;
+          usage.completion_tokens += check.usage.completion_tokens ?? 0;
+          usage.total_tokens += check.usage.total_tokens ?? 0;
+          usage.cost_usd += check.usage.cost_usd ?? 0;
+        }
+        resolved.verification.compared += check.compared;
+        resolved.verification.image_failures += check.failures;
+        for (const [reason, count] of Object.entries(check.failure_reasons)) {
+          resolved.verification.image_failure_reasons[reason] = (resolved.verification.image_failure_reasons[reason] ?? 0) + count;
+        }
+        if (check.timing) {
+          resolved.timing.candidate_verification_ms += check.timing.total_ms;
+          resolved.timing.candidate_image_fetch_ms += check.timing.image_fetch_ms;
+          resolved.timing.candidate_model_verification_ms += check.timing.model_ms;
+          resolved.timing.verification_batches.push(...check.timing.batches);
+        }
+      }
       if (alphaTelemetry?.event_id && installId) {
         const actualCost = Math.max(0.005,
           Number(resolved.cost_usage.verification_usage.cost_usd ?? 0)
@@ -3976,25 +4003,6 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         await finishAlphaScoop(env, {
           installId, eventId: alphaTelemetry.event_id, day: new Date().toISOString().slice(0, 10), actualCostUsd: actualCost,
         }).catch(() => false);
-      }
-      if (sameVideoVisualCheck.usage) {
-        const usage = resolved.cost_usage.verification_usage;
-        usage.requests += sameVideoVisualCheck.usage.requests ?? 0;
-        usage.prompt_tokens += sameVideoVisualCheck.usage.prompt_tokens ?? 0;
-        usage.completion_tokens += sameVideoVisualCheck.usage.completion_tokens ?? 0;
-        usage.total_tokens += sameVideoVisualCheck.usage.total_tokens ?? 0;
-        usage.cost_usd += sameVideoVisualCheck.usage.cost_usd ?? 0;
-        resolved.verification.compared += sameVideoVisualCheck.compared;
-        resolved.verification.image_failures += sameVideoVisualCheck.failures;
-        for (const [reason, count] of Object.entries(sameVideoVisualCheck.failure_reasons)) {
-          resolved.verification.image_failure_reasons[reason] = (resolved.verification.image_failure_reasons[reason] ?? 0) + count;
-        }
-        if (sameVideoVisualCheck.timing) {
-          resolved.timing.candidate_verification_ms += sameVideoVisualCheck.timing.total_ms;
-          resolved.timing.candidate_image_fetch_ms += sameVideoVisualCheck.timing.image_fetch_ms;
-          resolved.timing.candidate_model_verification_ms += sameVideoVisualCheck.timing.model_ms;
-          resolved.timing.verification_batches.push(...sameVideoVisualCheck.timing.batches);
-        }
       }
       // No Exact from this video's roster, but the verifier found one or more
       // roster products strongly alike. Show those, as SIMILAR, ahead of open-web
@@ -4109,7 +4117,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           logSafeError(error);
         }
       }
-      const total_ms = Date.now() - started + (sameVideoVisualCheck.timing?.total_ms ?? 0);
+      const total_ms = Date.now() - verifiedResolutionStarted;
       const failureState = resolved.state === 'TEMPORARILY_UNAVAILABLE' ? 'TEMPORARILY_UNAVAILABLE' : resolved.state === 'NO_RESULTS' ? 'NO_RESULTS' : undefined;
       if (resolved.state === 'TEMPORARILY_UNAVAILABLE') recordFailureState('commerce', 'PROVIDER_UNAVAILABLE', true);
       else if (resolved.state === 'NO_RESULTS') recordFailureState('commerce', 'NO_RESULTS', false);
@@ -4283,7 +4291,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           candidates_compared: sameVideoVisualCheck.compared + crossVideoVisualCheck.compared,
           visual_failures: sameVideoVisualCheck.failures + crossVideoVisualCheck.failures,
           // Bounded reason counts only: never expose images, candidate titles or credentials.
-          visual_failure_reasons: sameVideoVisualCheck.failure_reasons,
+          visual_failure_reasons: visualFailureReasons,
         },
         latency_ms: total_ms,
         provider_outcome: resolved.provider_outcome,
