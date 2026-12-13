@@ -1810,6 +1810,7 @@ async function confirmSameVideoReuseWithImage(
   let roundUsage: typeof images.usage | null = null;
   let roundTiming: typeof images.timing | null = null;
   let roundCompared = 0;
+  let roundFailures = 0;
   if (decision.reason === 'head_to_head_required' && decision.front_runner) {
     const comparedProduct = new Map(rows.map(row => [row.identity.canonical_key, row.product]));
     for (const [canonicalKey, product] of recoveredProducts) comparedProduct.set(canonicalKey, product);
@@ -1833,6 +1834,7 @@ async function confirmSameVideoReuseWithImage(
       roundUsage = round.usage;
       roundTiming = round.timing;
       roundCompared = round.compared;
+      roundFailures = round.failures;
       for (const [reason, count] of Object.entries(round.failure_reasons ?? {})) failureReasons[reason] = (failureReasons[reason] ?? 0) + count;
     }
     decision = confirmHeadToHead({ decision, comparisons: roundComparisons });
@@ -1889,7 +1891,7 @@ async function confirmSameVideoReuseWithImage(
     })).sort((a, b) => b.s - a.s).slice(0, 40),
     ...(headToHead ? { head_to_head: headToHead } : {}),
     compared: shortlistCost + images.compared + (retryVerification?.compared ?? 0) + roundCompared,
-    failures: images.failures + (retryVerification?.failures ?? 0),
+    failures: images.failures + (retryVerification?.failures ?? 0) + roundFailures,
     failure_reasons: failureReasons,
     usage: roundUsage ? {
       ...usage,
