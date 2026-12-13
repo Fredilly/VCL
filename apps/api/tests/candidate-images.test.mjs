@@ -870,3 +870,28 @@ test('a 3000-token ceiling uses smaller batches so replies are not truncated', a
   assert.equal(sizes.length, 3, 'twelve candidates at four per batch is three calls');
   assert.equal(sizes.length, 3, 'four candidates per call under a 3000-token ceiling');
 });
+
+test('compact evidence preserves independent color, model and material conflicts and rejects missing provenance', () => {
+  const { unpackComparison, VERIFIER_JSON_SCHEMA } = loadModule(filename);
+  const unknown = Object.fromEntries(VERIFIER_JSON_SCHEMA.properties.source.required.map(key => [key, null]));
+  const source = { ...unknown, color: 'i|0.98|pink', material: 'i|0.9|metal', model: 'i|1|A123' };
+  const attributes = { ...unknown, color: 'i|0.99|green', material: 'i|0.9|plastic', model: 'm|1|B234' };
+  const row = { index: 0, attributes, similarity: .98, confidence: .98, matching_details: ['circular center'] };
+  const payload = { source, candidates: [row] };
+  const result = parseComparisons(unpackComparison(payload, 1), 1).get(0);
+  assert.equal(result.source.color.value, 'pink');
+  assert.equal(result.candidate.color.value, 'green');
+  assert.equal(result.candidate.material.confidence, .9);
+  assert.equal(result.source.model.basis, 'image');
+  assert.equal(result.candidate.model.basis, 'metadata');
+  assert.notEqual(result.source.model.value, result.candidate.model.value);
+  for (const color of ['pink', 'm|1|pink', 'i|2|pink', 'i||pink', 'i|1|', undefined]) {
+    assert.throws(() => unpackComparison({ ...payload, source: { ...source, color } }, 1));
+  }
+  assert.throws(() => unpackComparison({ source, candidates: [row, row] }, 2));
+  assert.throws(() => unpackComparison(payload, 2));
+  assert.throws(() => unpackComparison({ ...payload, source: unknown }, 1));
+  for (const invalid of [{ ...unknown, brand: 'm|1|Brand' }, { ...attributes, color: 'm|1|pink' }]) {
+    assert.throws(() => unpackComparison({ source, candidates: [{ ...row, attributes: invalid }] }, 1));
+  }
+});

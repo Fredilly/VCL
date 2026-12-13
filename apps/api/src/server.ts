@@ -94,6 +94,7 @@ export interface Env {
   JEV_DECISION_ROUTER?: string;
   JEV_MODE?: string;
   BENCHMARK_MODE?: string;
+  BENCHMARK_COMPACT_EVIDENCE?: string;
   VISIBLE_TEXT_QUERY_V2?: string;
   AI_GATEWAY_API_KEY?: string;
   SCOOP_AI_GATEWAY_ENABLED?: string;
@@ -186,7 +187,7 @@ export function sharesIdentity(product: { title?: string | null; model?: string 
   return shared >= 2;
 }
 
-export function verifierOptions(env: Pick<Env, 'VERIFIER_CONCURRENCY' | 'VERIFIER_PACING_MS' | 'VERIFIER_MAX_ATTEMPTS' | 'VERIFIER_STRUCTURED_OUTPUT' | 'SCOOP_AI_GATEWAY_ENABLED' | 'CLOUDFLARE_ACCOUNT_ID' | 'CLOUDFLARE_AI_GATEWAY_RUN_TOKEN'> & { OPENROUTER_BASE_URL?: string; PRIVACY_FALLBACK_MODEL?: string; VERIFIER_TIME_BUDGET_MS?: string }, useOpenRouter: boolean): VerifierOptions {
+export function verifierOptions(env: Pick<Env, 'BENCHMARK_MODE' | 'BENCHMARK_COMPACT_EVIDENCE' | 'VERIFIER_CONCURRENCY' | 'VERIFIER_PACING_MS' | 'VERIFIER_MAX_ATTEMPTS' | 'VERIFIER_STRUCTURED_OUTPUT' | 'SCOOP_AI_GATEWAY_ENABLED' | 'CLOUDFLARE_ACCOUNT_ID' | 'CLOUDFLARE_AI_GATEWAY_RUN_TOKEN'> & { OPENROUTER_BASE_URL?: string; PRIVACY_FALLBACK_MODEL?: string; VERIFIER_TIME_BUDGET_MS?: string }, useOpenRouter: boolean): VerifierOptions {
   const concurrency = Number(env.VERIFIER_CONCURRENCY);
   const pacing = Number(env.VERIFIER_PACING_MS);
   const attempts = Number(env.VERIFIER_MAX_ATTEMPTS);
@@ -203,6 +204,7 @@ export function verifierOptions(env: Pick<Env, 'VERIFIER_CONCURRENCY' | 'VERIFIE
     ...(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 4 ? { concurrency } : {}),
     ...(Number.isFinite(pacing) && pacing >= 0 && pacing <= 5000 ? { pacingMs: pacing } : {}),
     ...(Number.isInteger(attempts) && attempts >= 1 && attempts <= 3 ? { maxAttempts: attempts } : {}),
+    ...(env.BENCHMARK_MODE === 'true' && env.BENCHMARK_COMPACT_EVIDENCE === 'true' ? { compactEvidence: true } : {}),
     ...(env.VERIFIER_STRUCTURED_OUTPUT === 'false' ? { structuredOutput: false } : {}),
   };
 }
