@@ -1,7 +1,7 @@
 import { compareModelReadings } from './identity-evidence.js';
 import type { ObjectDescription } from './types.js';
 import { accessoryContradiction, type CanonicalRelationship, type ProductCandidate, type ProductContext } from './commerce.js';
-import { attributes, canonical, compatible, gender, ageGroup, normalize, phrase, productType, sleeve, type Attribute, type Evidence, type ImageComparison } from './verification-evidence.js';
+import { attributes, visualObservation, canonical, compatible, gender, ageGroup, normalize, phrase, productType, sleeve, type Attribute, type Evidence, type ImageComparison } from './verification-evidence.js';
 
 const HIGH = 0.85;
 // Separate identity classification from the lower visual-relevance threshold. These are
@@ -164,11 +164,24 @@ function canonicalRelationshipFromEvidence(
   return 'RELATED';
 }
 
+// A shared palette component does not earn a match. Two disjoint, firm
+// pixel observations must still veto a candidate even without a dominant hue.
+function paletteConflict(comparison?: ImageComparison): boolean {
+  const source = comparison?.source.color;
+  const target = comparison?.candidate.color;
+  if (source?.basis !== 'image' || target?.basis !== 'image'
+    || source.confidence < HIGH || target.confidence < HIGH) return false;
+  const a = visualObservation('color', source.value);
+  const b = visualObservation('color', target.value);
+  return Boolean(a && b && (a.includes('+') || b.includes('+')) && !compatible('color', a, b));
+}
+
 export function classifyCanonicalRelationship(
   description: ObjectDescription,
   candidate: ProductCandidate,
   comparison?: ImageComparison,
 ): CanonicalRelationship {
+  if (paletteConflict(comparison)) return 'RELATED';
   const expected = sourceEvidence(description);
   const observed = candidateEvidence(candidate);
   const matched = new Set<Attribute>();
@@ -223,6 +236,7 @@ export function verifyCandidate(
   description: ObjectDescription, candidate: ProductCandidate,
   comparison?: ImageComparison, context?: ProductContext, useMarkingEvidence = false,
 ): VerificationDecision {
+  if (paletteConflict(comparison)) return { product: null, reasons: ['color contradiction: disjoint visual palettes'] };
   const accessoryConflict = accessoryContradiction(description, candidate);
   if (accessoryConflict) return { product: null, reasons: [accessoryConflict] };
   const expected = sourceEvidence(description);

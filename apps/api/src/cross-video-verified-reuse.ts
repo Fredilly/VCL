@@ -2,7 +2,7 @@ import { catalogModelEvidence, compareModelReadings } from './identity-evidence.
 import type { ObjectDescription } from './types.js';
 import type { CanonicalProductIdentity } from './canonical-product-memory.js';
 import type { ImageComparison } from './verification-evidence.js';
-import { canonical, compatible } from './verification-evidence.js';
+import { visualObservation, canonical, compatible } from './verification-evidence.js';
 import { canonicalProductsEquivalent, isVideoLocalIdentity, normalizeIdentityText } from './canonical-product-memory.js';
 
 export type CrossVideoReuseDecision = {
@@ -121,8 +121,8 @@ export function confirmCrossVideoVisual(
     for (const key of critical) {
       const source = comparison.source[key];
       const target = comparison.candidate[key];
-      const a = canonical(key, source?.value);
-      const b = canonical(key, target?.value);
+      const a = visualObservation(key, source?.value);
+      const b = visualObservation(key, target?.value);
       if (!a || !b || !source || !target) continue;
       const conflict = key === 'model' ? compareModelReadings(a, b) === 'contradiction' : !compatible(key, a, b);
       if (source.confidence >= 0.85 && target.confidence >= 0.85 && conflict) {

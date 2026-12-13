@@ -3,7 +3,7 @@ import type { ObjectDescription } from './types.js';
 import type { CanonicalProductIdentity } from './canonical-product-memory.js';
 import type { VerifiedProductMapping } from './verified-product-mapping.js';
 import { normalizeIdentityText } from './canonical-product-memory.js';
-import { canonical, colorToken, compatible, type ImageComparison } from './verification-evidence.js';
+import { visualObservation, canonical, colorToken, compatible, type ImageComparison } from './verification-evidence.js';
 
 export type SameVideoReuseReason =
   | 'model_exact'
@@ -227,8 +227,8 @@ export function criticalContradictionKey(comparison: ImageComparison): (typeof C
   for (const key of CRITICAL_ATTRIBUTES) {
     const source = comparison.source[key];
     const candidate = comparison.candidate[key];
-    const a = canonical(key, source?.value);
-    const b = canonical(key, candidate?.value);
+    const a = visualObservation(key, source?.value);
+    const b = visualObservation(key, candidate?.value);
     if (!a || !b || !source || !candidate) continue;
     if (source.confidence < 0.8 || candidate.confidence < 0.8) continue;
     if (key === 'model' ? modelNamesContradict(a, b) : !compatible(key, a, b)) return key;

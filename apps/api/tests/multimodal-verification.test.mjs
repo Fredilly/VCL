@@ -198,3 +198,12 @@ test('a repeated family label supports similarity without identifying the specif
   comparison.source.model = image('Summit 30');
   assert.notEqual(verifyCandidate(description, candidate, comparison).product?.relationship, 'EXACT');
 });
+
+test('disjoint image palettes veto a confident comparison with no single dominant hue', () => {
+  const { description, candidate, comparison } = example(apparelCases[0]);
+  comparison.source.color = { value: 'blue+red', basis: 'image', confidence: .99 };
+  comparison.candidate.color = { value: 'white+gold', basis: 'image', confidence: .99 };
+  const decision = verifyCandidate(description, candidate, comparison);
+  assert.equal(decision.product, null);
+  assert.match(decision.reasons[0], /color contradiction/);
+});

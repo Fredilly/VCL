@@ -43,11 +43,23 @@ export function productType(text: string): string | null {
   return found.length === 1 ? found[0] : null;
 }
 
-export function colorFamily(text: string): string | null {
+function colorComponents(text: string): string[] {
   const aliases: Record<string, string> = { grey: 'gray', charcoal: 'gray', navy: 'blue', burgundy: 'red', maroon: 'red', ivory: 'cream', tan: 'beige', khaki: 'beige' };
   const colors = ['black', 'white', 'gray', 'red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'brown', 'beige', 'cream', 'gold', 'silver'];
   const found = new Set([...colors, ...Object.keys(aliases)].filter((color) => phrase(text, color)).map((color) => aliases[color] ?? color));
-  return found.size === 1 ? [...found][0] : null;
+  return [...found].sort();
+}
+
+export function colorFamily(text: string): string | null {
+  const colors = colorComponents(text);
+  return colors.length === 1 ? colors[0] : null;
+}
+
+// A palette is a pixel observation, never a claim about the dominant colour.
+// Keep canonical() single-valued for catalog matching and positive identity signals.
+export function visualObservation(key: Attribute, value?: string | null): string | null {
+  if (key !== 'color') return canonical(key, value);
+  return colorComponents(normalize(value)).join('+') || null;
 }
 
 export function gender(text: string): string | null {
@@ -177,7 +189,9 @@ export function compatible(attribute: Attribute, a: string, b: string): boolean 
     // 18 candidates, including the right one. Neutrals within one family (brown, tan,
     // camel) are likewise the same surface under different lighting.
     if (PATTERN_COLORS.has(a) || PATTERN_COLORS.has(b)) return true;
-    return COLOR_FAMILIES.some((group) => group.includes(a) && group.includes(b));
+    // A partially visible palette can overlap. Only disjoint readings conflict.
+    return a.split('+').some(left => b.split('+').some(right =>
+      left === right || COLOR_FAMILIES.some(group => group.includes(left) && group.includes(right))));
   }
   return false;
 }

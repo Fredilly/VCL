@@ -1,7 +1,7 @@
 import type { ProductCandidate, ProductContext } from './commerce.js';
 import type { ObjectDescription } from './types.js';
 import type { SubrequestLedger } from './subrequest-ledger.js';
-import { attributes, canonical, type Evidence, type ImageComparison } from './verification-evidence.js';
+import { attributes, canonical, visualObservation, type Evidence, type ImageComparison } from './verification-evidence.js';
 import { aiGatewayEndpoint, aiGatewayHeaders, type AiGatewayRoute } from './ai-gateway.js';
 
 export type CatalogImage = { mimeType: string; data: string };
@@ -402,22 +402,34 @@ export function unpackComparison(value: unknown, count: number) {
       if (v === null) return [key, null];
       const parts = typeof v === 'string' && /^([im])\|(0(?:\.\d+)?|1(?:\.0+)?)\|([^|]{1,120})$/.exec(v);
       if (!parts || !parts[3].trim() || (parts[1] === 'm' && (source || !metadataFields.has(key)))) throw Error('invalid observation');
-      if (parts[1] === 'i' && canonical(key, parts[3])) observed = true;
+      if (parts[1] === 'i' && visualObservation(key, parts[3])) observed = true;
       return [key, { basis: parts[1] === 'i' ? 'image' : 'metadata', confidence: Number(parts[2]), value: parts[3] }];
     }));
     if (!observed) throw Error('missing pixel evidence');
     return evidence;
   }
   const seen = new Set<number>();
-  return { source: expand(payload.source, true), candidates: payload.candidates.map(raw => {
+  const source = expand(payload.source, true);
+  const candidates = payload.candidates.flatMap(raw => {
     const c = record(raw);
     const i = c?.index;
-    if (!c || typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i >= count || seen.has(i)
-      || !Array.isArray(c.matching_details) || !c.matching_details.every(x => typeof x === 'string')
-      || probability(c.confidence) === null || probability(c.similarity) === null) throw Error('invalid candidate');
+    // Index ambiguity affects attribution across the batch. Never renumber rows.
+    if (!c || typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i >= count || seen.has(i)) {
+      throw Error('invalid candidate index');
+    }
     seen.add(i);
-    return { ...c, attributes: expand(c.attributes, false) };
-  }) };
+    if (!Array.isArray(c.matching_details) || !c.matching_details.every(x => typeof x === 'string')
+      || probability(c.confidence) === null || probability(c.similarity) === null) return [];
+    try {
+      return [{ ...c, attributes: expand(c.attributes, false) }];
+    } catch {
+      // Drop the whole row, including its score. Salvaging individual fields
+      // could conceal a contradiction. Completeness gates still see the gap.
+      return [];
+    }
+  });
+  if (!candidates.length) throw Error('no valid candidate observations');
+  return { source, candidates };
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -467,7 +479,7 @@ function parseEvidence(value: unknown, source: boolean): Evidence {
     const resolved: 'image' | 'metadata' | null = basis === 'image' ? 'image'
       : basis === 'metadata' ? 'metadata' : source ? null : 'metadata';
     if (!resolved || (source && resolved !== 'image')) continue;
-    const normalized = canonical(key, item.value);
+    const normalized = resolved === 'image' ? visualObservation(key, item.value) : canonical(key, item.value);
     if (normalized) out[key] = { value: normalized, confidence, basis: resolved };
   }
   return out;
@@ -993,10 +1005,12 @@ export async function compareCandidateImages(
           let attemptParsed: Map<number, ImageComparison>;
           try {
             const raw = compact ? JSON.parse(result.text) : parseModelJson(result.text);
-            attemptParsed = parseComparisons(compact ? unpackComparison(raw, images.length) : raw, images.length, diagnostics);
-          } catch {
-            reason = 'model_json';
-            if (attempt + 1 < maxAttempts) failure('model_json_retry');
+            const decoded = compact ? unpackComparison(raw, images.length) : raw;
+            attemptParsed = parseComparisons(decoded, images.length, diagnostics);
+            if (compact && attemptParsed.size < images.length && !diagnostics.length) diagnostics.push('attributes');
+          } catch (error) {
+            reason = compact && !(error instanceof SyntaxError) ? 'model_schema' : 'model_json';
+            if (attempt + 1 < maxAttempts) failure(reason + '_retry');
             delayMs = Math.min(15000, backoffMs * 2 ** attempt);
             continue;
           }

@@ -895,3 +895,20 @@ test('compact evidence preserves independent color, model and material conflicts
     assert.throws(() => unpackComparison({ source, candidates: [{ ...row, attributes: invalid }] }, 1));
   }
 });
+
+test('compact palettes survive normalization and invalid siblings leave an indexed gap', () => {
+  const { unpackComparison, VERIFIER_JSON_SCHEMA } = loadModule(filename);
+  const { criticalContradictionKey } = loadModule(fileURLToPath(new URL('../src/same-video-verified-reuse.ts', import.meta.url)));
+  const empty = Object.fromEntries(VERIFIER_JSON_SCHEMA.properties.source.required.map(key => [key, null]));
+  const source = { ...empty, color: 'i|0.98|red / navy and blue' };
+  const row = (index, color) => ({ index, attributes: { ...empty, color }, similarity: .99, confidence: .99, matching_details: [] });
+  for (const bad of [row(1, null), row(1, 'm|1|red'), { ...row(1, 'i|1|red'), confidence: 2 }]) {
+    const candidates = [row(2, 'i|1|white and yellow'), bad, row(0, 'i|1|blue')];
+    const parsed = parseComparisons(unpackComparison({ source, candidates }, 3), 3);
+    assert.deepEqual([...parsed.keys()].sort(), [0, 2]);
+    assert.equal(parsed.get(0).source.color.value, 'blue+red');
+    assert.equal(criticalContradictionKey(parsed.get(0)), null);
+    assert.equal(criticalContradictionKey(parsed.get(2)), 'color');
+    assert.throws(() => unpackComparison({ source, candidates: [bad, bad, candidates[2]] }, 3));
+  }
+});
