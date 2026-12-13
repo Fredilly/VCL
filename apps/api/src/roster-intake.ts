@@ -45,6 +45,8 @@ export type VideoRef = { platform: string; content_ref: string };
 export type IntakeItem = {
   index: number;
   source_line: string;
+  /** Catalog model is retrieval evidence, never a substitute for the SKU. */
+  model?: string | null;
   title: string | null;
   brand: string | null;
   sku: string | null;
@@ -207,6 +209,7 @@ const ACCESSORY_TYPES = new Set([
 
 const HEADER_SYNONYMS: Record<string, string[]> = {
   title: ['title', 'name', 'product', 'product name', 'item', 'item name', 'description', 'product title'],
+  model: ['model', 'model name', 'product model'],
   sku: ['sku', 'style', 'style code', 'style number', 'style no', 'item number', 'item no', 'model number', 'model no', 'mpn', 'ref', 'reference', 'code', 'product code', 'product id', 'variant', 'variant id', 'article', 'article number'],
   gtin: ['gtin', 'upc', 'ean', 'barcode'],
   url: ['url', 'link', 'destination', 'product url', 'product link', 'seller', 'seller url', 'seller link', 'buy', 'buy link', 'shop', 'shop link', 'where to buy'],
@@ -429,6 +432,7 @@ function itemFromFields(fields: Record<string, string[]>, index: number, source:
   const parsedTitle = title ? parseLine(title, index).item : null;
   item.title = parsedTitle?.title ?? bounded(title, 300);
   item.brand = bounded(first('brand'), 120);
+  item.model = bounded(first('model'), 160);
   item.sku = bounded(first('sku'), 160) ?? parsedTitle?.sku ?? null;
   item.gtin = (first('gtin') ?? '').replace(/\D/g, '') || parsedTitle?.gtin || null;
   item.object_type = bounded(first('object_type'), 100);
@@ -622,6 +626,10 @@ function dedupe(items: IntakeItem[]): IntakeItem[] {
       : null;
     const existing = key ? seen.get(key) : undefined;
     if (existing) {
+      if (existing.model && item.model && existing.model.toLowerCase() !== item.model.toLowerCase()) {
+        existing.model = null;
+        existing.flags = [...new Set([...(existing.flags ?? []), 'model_conflict'])];
+      } else if (!existing.flags?.includes('model_conflict')) existing.model ??= item.model;
       mergeContinuation(existing, item);
       existing.title ??= item.title;
       if (existing.timestamp_ms === null) existing.timestamp_ms = item.timestamp_ms;
@@ -995,6 +1003,7 @@ export async function resolveIntakeItem(item: IntakeItem, deps: IntakeDependenci
       .map(([sku, support]) => ({ sku, support, source: 'listings' as const })),
   ].slice(0, 3);
 
+  if (resolved.flags?.includes('model_conflict')) reasons.push('model_conflict');
   if (resolved.flags?.includes('partner_could_not_find')) reasons.push('partner_could_not_find');
   if (resolved.flags?.includes('partner_unsure')) reasons.push('partner_unsure');
   if (resolved.flags?.includes('variant_unstated')) reasons.push('variant_unstated');
@@ -1086,6 +1095,7 @@ export function buildRosterManifest(video: VideoRef, items: ResolvedIntakeItem[]
         title: item.title!,
         brand: item.brand!,
         object_type: item.object_type!,
+        ...(!videoLocal && item.model ? { model: item.model } : {}),
         ...(item.family ? { family: item.family } : {}),
         // One reference image per variant. The verifier budgets image fetches per
         // URL per candidate; several photos per variant starve the rest of a large roster.
@@ -1259,14 +1269,14 @@ const csvCell = (value: unknown) => {
  * name) and feed the CSV back into intake: what the sheet states wins.
  */
 export function renderIntakeCsv(items: ResolvedIntakeItem[]): string {
-  const header = ['section', 'family', 'variant label', 'title', 'brand', 'type', 'sku', 'identity basis', 'status', 'links', 'image', 'needs'];
+  const header = ['section', 'family', 'variant label', 'title', 'brand', 'type', 'sku', 'identity basis', 'status', 'links', 'image', 'needs', 'model'];
   const rows = items.map(item => [
     item.section ?? '', item.family ?? '', item.variant ?? '', item.title ?? '', item.brand ?? '', item.object_type ?? '',
     item.sku ?? item.gtin ?? '', item.sku_source ?? '', item.status,
     // Every link still filed under this row, whatever its current availability:
     // the sheet is the partner's list, cleaned, not the import manifest.
     item.urls.join(' '),
-    item.verified_image ?? '', item.reasons.map(reason => reason.split(':')[0]).join(' '),
+    item.verified_image ?? '', item.reasons.map(reason => reason.split(':')[0]).join(' '), item.model ?? '',
   ]);
   return `${[header, ...rows].map(row => row.map(csvCell).join(',')).join('\n')}\n`;
 }
