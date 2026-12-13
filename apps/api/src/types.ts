@@ -39,6 +39,23 @@ function stringArray(value: unknown, limit: number): string[] {
     : [];
 }
 
+// Some vision responses return a single marking rather than a list. Keep
+// the line intact. Splitting a transcription can manufacture a model match.
+// A described emblem belongs only in logos_markings, never in OCR evidence.
+function markings(value: unknown, allowDescription: boolean): string[] {
+  const items = Array.isArray(value) ? value : [value];
+  const result: string[] = [];
+  for (const item of items) {
+    const text = allowDescription && item && typeof item === 'object' && !Array.isArray(item)
+      ? (item as Record<string, unknown>).description : item;
+    if (typeof text !== 'string') continue;
+    const line = text.trim();
+    if (line && line !== '[object Object]') result.push(line);
+    if (result.length === 8) break;
+  }
+  return result;
+}
+
 function providerUsage(value: unknown): ProviderUsage | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const v = value as Record<string, unknown>;
@@ -74,9 +91,9 @@ export function normalizeObjectDescription(value: unknown): ObjectDescription {
     color: typeof record.color === 'string' ? record.color : '',
     material: typeof record.material === 'string' ? record.material : '',
     style_attributes: stringArray(record.style_attributes, 12),
-    visible_text: stringArray(record.visible_text, 8),
+    visible_text: markings(record.visible_text, false),
     ...(stringArray(record.contextual_text, 8).length ? { contextual_text: stringArray(record.contextual_text, 8) } : {}),
-    logos_markings: stringArray(record.logos_markings, 8),
+    logos_markings: markings(record.logos_markings, true),
     distinctive_features: stringArray(record.distinctive_features, 12),
     hardware_details: stringArray(record.hardware_details, 8),
     shape_silhouette: stringArray(record.shape_silhouette, 8),

@@ -63,3 +63,16 @@ test('strong visual floor is conjunctive with comparison confidence, never a rep
   f.comparison.confidence = .99; f.candidate.metadata.model = 'different model';
   assert.equal(verify(f)?.result_class, 'RELATED');
 });
+
+test('scalar text stays one marking and structured emblems never become readable identity', () => {
+  const result = normalizeObjectDescription({ visible_text: '  Atlas 42, CE, UKCA ',
+    logos_markings: [{ description: 'silver emblem', location: 'heel' }, {}, false, 'round badge'] });
+  assert.deepEqual([...result.visible_text], ['Atlas 42, CE, UKCA']);
+  assert.deepEqual([...result.logos_markings], ['silver emblem', 'round badge']);
+  const f = fixture();
+  f.description = normalizeObjectDescription({ ...f.description, visible_text: [{ description: 'Aster Q42' }],
+    logos_markings: [{ description: 'Aster Q42' }] });
+  assert.equal(f.description.visible_text.length, 0);
+  f.comparison.similarity = 1;
+  assert.equal(verify(f)?.result_class, 'SIMILAR');
+});

@@ -46,7 +46,7 @@ import { ALPHA_VERIFIED_PRODUCT_SEEDS, alphaVerifiedCanonicalRowsForContent, alp
 import { buildRosterManifest, parseRosterIntake, parseVideoRef, renderIntakeCsv, renderIntakeReview, resolveRosterIntake, summarizeIntake, type IntakeDefaults, type IntakeDependencies, type IntakeItem, type IntakeSearchHit, type ResolvedIntakeItem } from './roster-intake.js';
 import { fetchPartnerCatalogMetadata } from './partner-catalog.js';
 import { fetchCatalogImage } from './candidate-images.js';
-import { preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
+import { ingestCatalogRoster, preparePartnerRoster, ingestPartnerRoster, buildCorrectionBundle, cacheLearningImage, learningImage, catalogAssetReader, persistCorrectionBundle, assetDigest, type RosterOfferInput, type CorrectionBundle } from './partner-learning.js';
 import { verifiedLedgerRequest } from './verified-product-ledger.js';
 import { preserveTrackingParams } from './affiliate-url.js';
 import { createBudgetedAiBinding, ledgerBudgetHooks, reservationFor } from './ai-budget.js';
@@ -1226,6 +1226,7 @@ async function confirmSameVideoReuseWithImage(
   candidates: SameVideoCanonicalCandidate[],
   ledger: SubrequestLedger = createSubrequestLedger(),
   localReferenceHost?: string,
+  readAsset = catalogAssetReader(env),
 ): Promise<SameVideoVisualCheck> {
   const noDecision: SameVideoReuseDecision = {
     mapping: null,
@@ -1271,7 +1272,6 @@ async function confirmSameVideoReuseWithImage(
   const seen = rosterVerifierDescription(description);
   // Reference images live in this Worker's own asset store; reading them directly
   // avoids an HTTPS round-trip to ourselves, which is where roster rows were dying.
-  const readAsset = (assetKey: string) => learningImage(env, assetKey, true);
   const verifierConfig = { ...verifierOptions(env, useOpenRouter), pixelOnlySource: true, readAsset,
     maxTokens: Number(env.VERIFIER_MAX_TOKENS ?? '') || 3000,
     batchSize: Number(env.VERIFIER_BATCH_SIZE ?? '') || 6 };
@@ -1810,6 +1810,7 @@ async function confirmSameVideoReuseWithImage(
   let roundUsage: typeof images.usage | null = null;
   let roundTiming: typeof images.timing | null = null;
   let roundCompared = 0;
+  let roundFailures = 0;
   if (decision.reason === 'head_to_head_required' && decision.front_runner) {
     const comparedProduct = new Map(rows.map(row => [row.identity.canonical_key, row.product]));
     for (const [canonicalKey, product] of recoveredProducts) comparedProduct.set(canonicalKey, product);
@@ -1833,6 +1834,7 @@ async function confirmSameVideoReuseWithImage(
       roundUsage = round.usage;
       roundTiming = round.timing;
       roundCompared = round.compared;
+      roundFailures = round.failures;
       for (const [reason, count] of Object.entries(round.failure_reasons ?? {})) failureReasons[reason] = (failureReasons[reason] ?? 0) + count;
     }
     decision = confirmHeadToHead({ decision, comparisons: roundComparisons });
@@ -1889,7 +1891,7 @@ async function confirmSameVideoReuseWithImage(
     })).sort((a, b) => b.s - a.s).slice(0, 40),
     ...(headToHead ? { head_to_head: headToHead } : {}),
     compared: shortlistCost + images.compared + (retryVerification?.compared ?? 0) + roundCompared,
-    failures: images.failures + (retryVerification?.failures ?? 0),
+    failures: images.failures + (retryVerification?.failures ?? 0) + roundFailures,
     failure_reasons: failureReasons,
     usage: roundUsage ? {
       ...usage,
@@ -1946,7 +1948,9 @@ async function confirmCrossVideoReuseWithImage(
   context: ProductContext | undefined,
   sourceImage: ReturnType<typeof parseSourceImage>,
   excludeCanonicalKeys: Set<string> = new Set(),
-  retrievalAction: CanonicalRetrievalAction = 'HYBRID',
+  retrievalAction: CanonicalRetrievalAction,
+  ledger: SubrequestLedger,
+  readAsset: ReturnType<typeof catalogAssetReader>,
 ): Promise<CrossVideoVisualCheck> {
   const noDecision: CrossVideoReuseDecision = {
     identity: null,
@@ -2032,8 +2036,8 @@ async function confirmCrossVideoReuseWithImage(
     description,
     rows.map((row) => row.product),
     context,
-    imageRequestBudget(),
-    verifierOptions(env, useOpenRouter),
+    { ...imageRequestBudget(), ledger },
+    { ...verifierOptions(env, useOpenRouter), ...(env.VERIFIED_PRODUCT_LEDGER ? { readAsset } : {}) },
   ).catch(() => null);
   if (!images) {
     return {
@@ -3232,15 +3236,24 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (!authorized.admin || !authorized.admin_id) return jsonResponse({ error: 'Unauthorized' }, 401);
       try {
         if (path === '/learning-export') return jsonResponse(await verifiedLedgerRequest(env, '/learning/export', {}));
-        const input = await request.json() as { platform: string; content_ref: string; offers: Array<RosterOfferInput | string> };
+        const input = await request.json() as { platform: string; content_ref: string; reuse_catalog?: boolean; offers: Array<RosterOfferInput | string> };
         // Reference images are served by this worker, so the origin baked into the
         // roster must be one this worker answers for. A deployment whose public
         // origin differs from the request URL (local dev, CI, preview) sets it
         // explicitly; production keeps using the request origin.
-        const rows = await preparePartnerRoster(env, env.REFERENCE_ORIGIN || new URL(request.url).origin, input, undefined, activeBraveKey(env));
-        await ingestPartnerRoster(env, rows);
-        await auditAdminAction(env, authorized.admin_id, 'partner_roster_ingested', { identities: rows.length, offers: input.offers.length, content_ref: input.content_ref });
-        return jsonResponse({ accepted: true, distinct_variants: rows.length, merchant_offers: input.offers.length, reference_ready: rows.length });
+        const origin = env.REFERENCE_ORIGIN || new URL(request.url).origin;
+        let count: number;
+        if (input.reuse_catalog !== undefined && typeof input.reuse_catalog !== 'boolean')
+          throw new Error('reuse_catalog must be a boolean');
+        if (input.reuse_catalog === true) {
+          count = await ingestCatalogRoster(env, origin, input);
+        } else {
+          const rows = await preparePartnerRoster(env, origin, input, undefined, activeBraveKey(env));
+          await ingestPartnerRoster(env, rows);
+          count = rows.length;
+        }
+        await auditAdminAction(env, authorized.admin_id, 'partner_roster_ingested', { identities: count, offers: input.offers.length, content_ref: input.content_ref });
+        return jsonResponse({ accepted: true, distinct_variants: count, merchant_offers: input.offers.length, reference_ready: count });
       } catch (error) {
         logSafeError(error);
         return jsonResponse({ error: error instanceof Error ? error.message : 'Roster ingestion failed' }, 422);
@@ -3440,6 +3453,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       // and commerce request draws from it, so the roster cannot quietly cost more
       // subrequests than the platform allows.
       const ledger = createSubrequestLedger();
+      const readCatalogAsset = catalogAssetReader(env);
       const verifiedResolutionStarted = Date.now();
       let durableMappings = await durableVerifiedMappings(env, context?.platform ?? null, contentRef).catch(() => []);
       if (durableMappings.some((mapping) => mapping.provenance === 'admin_verified' && !mapping.canonical_key)) {
@@ -3606,6 +3620,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             // the client used is not necessarily the host this worker answers for.
             // The reference origin, when set, is the one that serves the images.
             env.REFERENCE_ORIGIN ? new URL(env.REFERENCE_ORIGIN).host : new URL(request.url).host,
+            readCatalogAsset,
           );
         }
         sameVideoReuse = sameVideoVisualCheck.decision;
@@ -3653,6 +3668,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           sourceImage,
           sameVideoCanonicalKeys,
           canonicalRetrievalAction,
+          ledger,
+          readCatalogAsset,
         );
         crossVideoReuse = crossVideoVisualCheck.decision;
         if (crossVideoReuse.identity && (crossVideoReuse.equivalent_canonical_keys?.length ?? 0) > 1) {
@@ -3677,6 +3694,11 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             }
           }
         }
+      }
+
+      const visualFailureReasons = { ...sameVideoVisualCheck.failure_reasons };
+      for (const [reason, count] of Object.entries(crossVideoVisualCheck.failure_reasons)) {
+        visualFailureReasons[reason] = (visualFailureReasons[reason] ?? 0) + count;
       }
 
       if (verifiedMapping) {
@@ -3778,7 +3800,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
             light_escalations: 0,
             compared: sameVideoVisualCheck.compared + crossVideoVisualCheck.compared,
             image_failures: sameVideoVisualCheck.failures + crossVideoVisualCheck.failures,
-            image_failure_reasons: { ...sameVideoVisualCheck.failure_reasons, ...crossVideoVisualCheck.failure_reasons },
+            image_failure_reasons: visualFailureReasons,
             ...(sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing
               ? { billing: sameVideoVisualCheck.billing ?? crossVideoVisualCheck.billing }
               : {}),
@@ -3950,9 +3972,31 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         : routing?.commerce_action === 'SKIP'
           ? queries.slice(0, 1)
           : queries;
-      const started = Date.now();
       const markingVerifyV1 = record.benchmark_marking_verify_v1 === true;
       const resolved = await resolveProducts(routedProviders, routedQueries, fallbackDescription, env, context, sourceImage, compareCandidateImages, routing, markingVerifyV1, ledger);
+      // An abstention still spent verification time and provider calls. Count both
+      // stages before settling usage, even when a failed check has no token counts.
+      for (const check of [sameVideoVisualCheck, crossVideoVisualCheck]) {
+        if (check.usage) {
+          const usage = resolved.cost_usage.verification_usage;
+          usage.requests += check.usage.requests ?? 0;
+          usage.prompt_tokens += check.usage.prompt_tokens ?? 0;
+          usage.completion_tokens += check.usage.completion_tokens ?? 0;
+          usage.total_tokens += check.usage.total_tokens ?? 0;
+          usage.cost_usd += check.usage.cost_usd ?? 0;
+        }
+        resolved.verification.compared += check.compared;
+        resolved.verification.image_failures += check.failures;
+        for (const [reason, count] of Object.entries(check.failure_reasons)) {
+          resolved.verification.image_failure_reasons[reason] = (resolved.verification.image_failure_reasons[reason] ?? 0) + count;
+        }
+        if (check.timing) {
+          resolved.timing.candidate_verification_ms += check.timing.total_ms;
+          resolved.timing.candidate_image_fetch_ms += check.timing.image_fetch_ms;
+          resolved.timing.candidate_model_verification_ms += check.timing.model_ms;
+          resolved.timing.verification_batches.push(...check.timing.batches);
+        }
+      }
       if (alphaTelemetry?.event_id && installId) {
         const actualCost = Math.max(0.005,
           Number(resolved.cost_usage.verification_usage.cost_usd ?? 0)
@@ -3961,25 +4005,6 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         await finishAlphaScoop(env, {
           installId, eventId: alphaTelemetry.event_id, day: new Date().toISOString().slice(0, 10), actualCostUsd: actualCost,
         }).catch(() => false);
-      }
-      if (sameVideoVisualCheck.usage) {
-        const usage = resolved.cost_usage.verification_usage;
-        usage.requests += sameVideoVisualCheck.usage.requests ?? 0;
-        usage.prompt_tokens += sameVideoVisualCheck.usage.prompt_tokens ?? 0;
-        usage.completion_tokens += sameVideoVisualCheck.usage.completion_tokens ?? 0;
-        usage.total_tokens += sameVideoVisualCheck.usage.total_tokens ?? 0;
-        usage.cost_usd += sameVideoVisualCheck.usage.cost_usd ?? 0;
-        resolved.verification.compared += sameVideoVisualCheck.compared;
-        resolved.verification.image_failures += sameVideoVisualCheck.failures;
-        for (const [reason, count] of Object.entries(sameVideoVisualCheck.failure_reasons)) {
-          resolved.verification.image_failure_reasons[reason] = (resolved.verification.image_failure_reasons[reason] ?? 0) + count;
-        }
-        if (sameVideoVisualCheck.timing) {
-          resolved.timing.candidate_verification_ms += sameVideoVisualCheck.timing.total_ms;
-          resolved.timing.candidate_image_fetch_ms += sameVideoVisualCheck.timing.image_fetch_ms;
-          resolved.timing.candidate_model_verification_ms += sameVideoVisualCheck.timing.model_ms;
-          resolved.timing.verification_batches.push(...sameVideoVisualCheck.timing.batches);
-        }
       }
       // No Exact from this video's roster, but the verifier found one or more
       // roster products strongly alike. Show those, as SIMILAR, ahead of open-web
@@ -4094,7 +4119,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           logSafeError(error);
         }
       }
-      const total_ms = Date.now() - started + (sameVideoVisualCheck.timing?.total_ms ?? 0);
+      const total_ms = Date.now() - verifiedResolutionStarted;
       const failureState = resolved.state === 'TEMPORARILY_UNAVAILABLE' ? 'TEMPORARILY_UNAVAILABLE' : resolved.state === 'NO_RESULTS' ? 'NO_RESULTS' : undefined;
       if (resolved.state === 'TEMPORARILY_UNAVAILABLE') recordFailureState('commerce', 'PROVIDER_UNAVAILABLE', true);
       else if (resolved.state === 'NO_RESULTS') recordFailureState('commerce', 'NO_RESULTS', false);
@@ -4268,7 +4293,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           candidates_compared: sameVideoVisualCheck.compared + crossVideoVisualCheck.compared,
           visual_failures: sameVideoVisualCheck.failures + crossVideoVisualCheck.failures,
           // Bounded reason counts only: never expose images, candidate titles or credentials.
-          visual_failure_reasons: sameVideoVisualCheck.failure_reasons,
+          visual_failure_reasons: visualFailureReasons,
         },
         latency_ms: total_ms,
         provider_outcome: resolved.provider_outcome,

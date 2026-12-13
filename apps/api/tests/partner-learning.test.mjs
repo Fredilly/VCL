@@ -424,3 +424,124 @@ test('SKU-only import fails closed when no authentic image can be recovered', as
     input([{sku:'M14526',destination:'https://catalog.shop/products/trunkie-M14526'}]),
     depsNoImage,'test-brave-key'), /reference image missing/);
 });
+
+test('catalog roster reuses only an exact public variant and leaves previous video evidence behind', async () => {
+  const { env } = environment();
+  const origin = 'https://api.scoop.shop';
+  const original = { ...offer('Atlas', 'A-01'), price: '80', currency: 'USD',
+    candidate_window_start_ms: 100, candidate_window_end_ms: 900 };
+  const rows = await learning.preparePartnerRoster(env, origin, input([original]), deps);
+  await learning.ingestPartnerRoster(env, rows);
+  const { sku, brand, destination } = original;
+  const row = { sku, brand, destination };
+  const attach = offers => learning.ingestCatalogRoster(env, origin, { platform: 'youtube', content_ref: 'video-B', offers });
+  for (const invalid of [{ sku: 'A01' }, { brand: 'Different' }, { destination: destination.toLowerCase() },
+    { image_reference: original.image_reference }, { variant_id: 'other' }, { identity_scope: 'video_local' }]) {
+    await assert.rejects(attach([{ ...row, ...invalid }]));
+  }
+  await assert.rejects(attach([row, { ...row, sku: 'wrong' }]));
+  await assert.rejects(attach([row, row]));
+  assert.equal((await ledgerMod.durableVerifiedMappings(env, 'youtube', 'video-B')).length, 0);
+  const paths = [];
+  const stub = env.VERIFIED_PRODUCT_LEDGER.get();
+  env.VERIFIED_PRODUCT_LEDGER.get = () => ({ fetch: (url, options) => {
+    paths.push(new URL(url).pathname);
+    return stub.fetch(url, options);
+  } });
+  assert.equal(await attach([row]), 1);
+  assert.equal(paths.length, 3);
+  assert.ok(!paths.includes('/canonical/upsert') && !paths.includes('/learning/asset-put'));
+  const [copy] = await ledgerMod.durableVerifiedMappings(env, 'youtube', 'video-B');
+  assert.equal(copy.canonical_key, rows[0].identity.canonical_key);
+  assert.equal(copy.image_reference, rows[0].mapping.image_reference);
+  assert.equal(copy.variant_id, sku);
+  assert.equal(copy.scope, 'entire_video');
+  assert.ok(copy.price == null && copy.candidate_window_start_ms == null && copy.candidate_window_end_ms == null);
+});
+
+test('catalog roster cannot use a private observation or a missing reference', async () => {
+  const { env } = environment();
+  const origin = 'https://api.scoop.shop';
+  const { sku, brand, destination } = offer('Atlas', 'A-02');
+  const [row] = await learning.preparePartnerRoster(env, origin, input([offer('Atlas', sku)]), deps);
+  const key = await learning.cacheLearningImage(env, crop, 'observation');
+  row.identity.merchant_refs[0].image_reference = origin + '/product-reference/' + key;
+  await ledgerMod.persistCanonicalProductIdentity(env, row.identity);
+  await assert.rejects(learning.ingestCatalogRoster(env, origin, input([{ sku, brand, destination }])), /public catalog/);
+});
+
+test('catalog reads share in-flight and repeated assets only within the click, never private crops', async () => {
+  const { env } = environment();
+  const key = await learning.cacheLearningImage(env, catalog, 'catalog');
+  const privateKey = await learning.cacheLearningImage(env, crop, 'observation');
+  const stub = env.VERIFIED_PRODUCT_LEDGER.get();
+  let reads = 0;
+  env.VERIFIED_PRODUCT_LEDGER.get = () => ({fetch: (...args) => { reads++; return stub.fetch(...args); }});
+  const read = learning.catalogAssetReader(env);
+  const [first, second] = await Promise.all([read(key), read(key)]);
+  assert.equal(first.data, catalog.data);
+  assert.equal(second.data, catalog.data);
+  assert.equal((await read(key)).data, catalog.data);
+  assert.equal(reads,1);
+  assert.equal(await read(privateKey), null);
+  assert.equal(await read('invalid'), null);
+  assert.equal(reads,2);
+  assert.equal((await learning.catalogAssetReader(env)(key)).data,catalog.data);
+  assert.equal(reads,3);
+});
+
+test('another video verifies the stored catalog bytes without an HTTP self-fetch', async () => {
+  const {env}=environment();
+  const rows=await learning.preparePartnerRoster(env,'https://api.scoop.shop',input([offer('Northwind','V123')]),deps);
+  await learning.ingestPartnerRoster(env,rows);
+  env.GEMINI_API_KEY='test-only';
+  let verified=0;
+  const hosts=[];
+  const server=loadModule(new URL('../src/server.ts',import.meta.url).pathname,{
+    console:{error(){},warn(){}},
+    fetch:async (url,opts)=>{
+      const host=new URL(url).hostname;
+      hosts.push(host);
+      if(host!=='generativelanguage.googleapis.com')throw Error('external request');
+      if(opts.body.includes(catalog.data))verified++;
+      return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({source:visual(.1).source,candidates:[
+        {index:0,attributes:visual(.1).candidate,similarity:.1,confidence:.98,matching_details:[]}]})}]}}]});
+    }
+  });
+  const response=await server.default.fetch(new Request('https://api.scoop.shop/resolve-products',{method:'POST',
+    headers:{'content-type':'application/json'},body:JSON.stringify({description:{...description,model_candidate:'Northwind'},
+    context:{platform:'youtube',content_ref:'unrelated-B',timestamp_ms:3000},source_image:'data:image/png;base64,'+crop.data})}),env);
+  assert.equal(verified,1,JSON.stringify(hosts));
+  assert.ok(!hosts.includes('api.scoop.shop'));
+  assert.ok(!(await response.json()).verified_mapping?.hit);
+});
+
+test('a timed-out cross-video check reports the elapsed time, attempt and failure on abstention', async () => {
+  const { env } = environment();
+  const rows = await learning.preparePartnerRoster(env, 'https://api.scoop.shop', input([offer('Speedy', 'SP-01')]), deps);
+  await learning.ingestPartnerRoster(env, rows);
+  Object.assign(env, { GEMINI_API_KEY: 'test-only', VERIFIER_MAX_ATTEMPTS: '1', BENCHMARK_MODE: 'true' });
+  let now = 1700000000000;
+  const server = loadModule(new URL('../src/server.ts', import.meta.url).pathname, {
+    Date: class extends Date { static now() { return now; } }, Error,
+    fetch: async url => {
+      assert.equal(new URL(String(url)).hostname, 'generativelanguage.googleapis.com');
+      now += 12000;
+      throw Object.assign(new Error('deadline'), { name: 'TimeoutError' });
+    },
+  });
+  const response = await server.default.fetch(new Request('https://api.scoop.shop/resolve-products', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ description: { ...description, model_candidate: 'Speedy' },
+      source_image: `data:${crop.mimeType};base64,${crop.data}`,
+      context: { platform: 'youtube', content_ref: 'video-B', timestamp_ms: 9000 } }),
+  }), env);
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.verified_mapping.hit, false);
+  assert.equal(result.verified_mapping.visual_failure_reasons.model_timeout, 1);
+  assert.equal(result.cost_usage.verification_usage.requests, 1);
+  assert.equal(result.timing.candidate_verification_ms, 12000);
+  assert.equal(result.latency_ms, 12000);
+  assert.equal(result.products.length, 0);
+});
