@@ -746,3 +746,12 @@ test('a family that cannot fit is dropped whole, never partially', () => {
   assert.equal(kept.filter((row) => row.family === 'big').length, 0, 'four variants do not fit in three slots, so none is kept');
   assert.equal(kept.filter((row) => row.family === 'small').length, 2);
 });
+
+test('a family used as the model of a variant cannot take a text-only identity shortcut', () => {
+  const item = { ...identity, model: 'Ridge', family: 'Ridge', variant_id: 'R-10' };
+  const input = { description: { ...description, model_candidate: 'Ridge' },
+    candidates: [{ identity: item, mapping: { ...mapping, track_id: item.canonical_key } }] };
+  assert.equal(mod.exactModelSameVideoReuse(input).mapping, null);
+  assert.equal(mod.resolveSameVideoReuse(input).mapping, null);
+  assert.equal(mod.chooseSameVideoVerifiedReuse(input).requires_visual, true);
+});

@@ -1,14 +1,16 @@
+import { catalogModelEvidence, compareModelReadings } from './identity-evidence.js';
 import type { ObjectDescription } from './types.js';
 import type { CanonicalProductIdentity } from './canonical-product-memory.js';
 import type { ImageComparison } from './verification-evidence.js';
 import { canonical, compatible } from './verification-evidence.js';
-import { canonicalProductsEquivalent, normalizeIdentityText } from './canonical-product-memory.js';
+import { canonicalProductsEquivalent, isVideoLocalIdentity, normalizeIdentityText } from './canonical-product-memory.js';
 
 export type CrossVideoReuseDecision = {
   identity: CanonicalProductIdentity | null;
   canonical_key: string | null;
   confidence: number;
-  reason: 'model_candidate' | 'distinctive_text_candidate' | 'visual_confirmed' | 'visual_rejected' | 'ambiguous' | 'no_candidate';
+  reason: 'family_candidate' | 'visual_candidate' | 'model_candidate' | 'distinctive_text_candidate' | 'visual_confirmed' | 'visual_rejected' | 'ambiguous' | 'no_candidate';
+  suggestion_only?: boolean;
   visual_similarity?: number;
   visual_confidence?: number;
   equivalent_canonical_keys?: string[];
@@ -58,12 +60,21 @@ export function crossVideoCanonicalCandidates(input: {
     if (expectedBrand && observedBrand && expectedBrand !== observedBrand) return [];
 
     const expectedModel = normalizeIdentityText(identity.model);
-    if (expectedModel && observedModel && expectedModel !== observedModel) return [];
+    const modelState = catalogModelEvidence(input.description.model_candidate, identity);
+    if (modelState === 'contradiction') return [];
 
     const expectedColor = canonical('color', identity.color);
     const observedColor = canonical('color', input.description.color);
     if (expectedColor && observedColor && expectedColor !== observedColor) return [];
 
+    if (modelState === 'partial_agreement') {
+      // A previously indexed model can itself name a family. Preserve its
+      // existing verification path, but do not grant it variant authority.
+      const indexed = Boolean(expectedModel && expectedModel === observedModel);
+      return [{ identity, canonical_key: identity.canonical_key, confidence: 0, suggestion_only: true,
+        reason: indexed ? 'model_candidate' : 'family_candidate' }];
+    }
+    if (expectedModel && observedModel && modelState !== 'agreement') return [];
     if (expectedModel && observedModel && expectedModel === observedModel) {
       return [{
         identity,
@@ -105,7 +116,7 @@ export function confirmCrossVideoVisual(
     const comparison = comparisons.get(candidate.canonical_key);
     if (!comparison) continue;
 
-    const critical = ['subtype', 'color', 'sleeve', 'brand', 'model'] as const;
+    const critical = ['subtype', 'color', 'sleeve', 'brand', 'model', 'material'] as const;
     let contradicted = false;
     for (const key of critical) {
       const source = comparison.source[key];
@@ -113,7 +124,8 @@ export function confirmCrossVideoVisual(
       const a = canonical(key, source?.value);
       const b = canonical(key, target?.value);
       if (!a || !b || !source || !target) continue;
-      if (source.confidence >= 0.85 && target.confidence >= 0.85 && !compatible(key, a, b)) {
+      const conflict = key === 'model' ? compareModelReadings(a, b) === 'contradiction' : !compatible(key, a, b);
+      if (source.confidence >= 0.85 && target.confidence >= 0.85 && conflict) {
         contradicted = true;
         break;
       }
@@ -125,8 +137,13 @@ export function confirmCrossVideoVisual(
 
     if (comparison.similarity < 0.94 || comparison.confidence < 0.94 || specificDetails.length < 1) continue;
 
+    const modelState = compareModelReadings(comparison.source.model?.value, comparison.candidate.model?.value);
+    const limited = candidate.suggestion_only || candidate.reason === 'family_candidate' || candidate.reason === 'visual_candidate'
+      || modelState === 'partial_agreement'
+      || (modelState === 'unknown' && Boolean(comparison.source.model?.value && comparison.candidate.model?.value));
     confirmed.push({
       ...candidate,
+      ...(limited ? { suggestion_only: true } : {}),
       confidence: Math.min(0.99, Math.max(candidate.confidence, comparison.similarity)),
       reason: 'visual_confirmed',
       visual_similarity: comparison.similarity,
@@ -155,6 +172,7 @@ export function confirmCrossVideoVisual(
       });
       return {
         ...winner,
+        ...(confirmed.some(row => row.suggestion_only) ? { suggestion_only: true } : {}),
         identity: winner.identity ? { ...winner.identity, merchant_refs: mergedRefs.slice(0, 25) } : null,
         reason: 'visual_confirmed',
         equivalent_canonical_keys: confirmed
@@ -165,4 +183,31 @@ export function confirmCrossVideoVisual(
     return { identity: null, canonical_key: null, confidence: 0, reason: 'ambiguous' };
   }
   return { identity: null, canonical_key: null, confidence: 0, reason: candidates.length ? 'visual_rejected' : 'no_candidate' };
+}
+
+
+// Distance orders the comparison queue only. It cannot establish identity.
+export function visualShortlist(ranked: CanonicalProductIdentity[], excluded: Set<string>): CrossVideoReuseDecision[] {
+  const seen = new Set(excluded);
+  const rows: CrossVideoReuseDecision[] = [];
+  for (const identity of ranked.slice(0, 24)) {
+    if (!identity.canonical_key || seen.has(identity.canonical_key) || isVideoLocalIdentity(identity)
+      || identity.provenance !== 'admin_verified' || identity.relationship !== 'EXACT') continue;
+    seen.add(identity.canonical_key);
+    rows.push({ identity, canonical_key: identity.canonical_key, confidence: 0, reason: 'visual_candidate' });
+    if (rows.length === 3) break;
+  }
+  return rows;
+}
+
+export function catalogConflict(description: ObjectDescription, identity: CanonicalProductIdentity): boolean {
+  for (const field of ['brand', 'model', 'color'] as const) {
+    const raw = field === 'color' ? description.color : description[field === 'brand' ? 'brand_candidate' : 'model_candidate'];
+    const observed = canonical(field, raw);
+    const known = canonical(field, identity[field]);
+    if (field === 'model') {
+      if (catalogModelEvidence(raw, identity) === 'contradiction') return true;
+    } else if (observed && known && observed !== known) return true;
+  }
+  return false;
 }

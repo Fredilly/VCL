@@ -181,3 +181,20 @@ test('same-category visual agreement without grounded identity remains SIMILAR',
   const product = verifyCandidate(description, candidate, comparison).product;
   assert.equal(product.relationship, 'SIMILAR');
 });
+
+test('a repeated family label supports similarity without identifying the specific catalog variant', () => {
+  const { description, candidate, comparison } = example(apparelCases[0]);
+  Object.assign(description, { brand_candidate: 'Atlas', model_candidate: 'Summit', visible_text: ['Atlas', 'Summit'],
+    logos_markings: ['Atlas'], evidence_confidence: { visible_text: .96, logos_markings: .96 }, identity_confidence: .96 });
+  candidate.title = 'Atlas Summit 20';
+  candidate.metadata = { ...candidate.metadata, brand: 'Atlas', model: 'Summit 20' };
+  const image = value => ({ value, confidence: .96, basis: 'image' });
+  for (const side of [comparison.source, comparison.candidate]) {
+    side.brand = image('Atlas');
+    side.model = image('Summit');
+  }
+  Object.assign(comparison, { similarity: .97, confidence: .97, matching_details: ['diagonal chest artwork'] });
+  assert.equal(verifyCandidate(description, candidate, comparison).product.relationship, 'SIMILAR');
+  comparison.source.model = image('Summit 30');
+  assert.notEqual(verifyCandidate(description, candidate, comparison).product?.relationship, 'EXACT');
+});

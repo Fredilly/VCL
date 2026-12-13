@@ -196,3 +196,46 @@ test('partial stored OCR can still nominate a canonical product from its verifie
   assert.equal(candidates[0].canonical_key, identity.canonical_key);
   assert.equal(candidates[0].reason, 'distinctive_text_candidate');
 });
+
+test('visual discovery needs no text, excludes local or rejected rows and never supplies proof', () => {
+  const rows = [1,2,3,4,5,6].map(n => ({ ...identity, canonical_key: String(n) }));
+  rows[0].variant_id = 'VR-legacy';
+  rows[1].identity_scope = 'video_local';
+  const candidates = mod.visualShortlist([...rows, rows[3]], new Set(['3']));
+  assert.equal(candidates.map(x => x.canonical_key).join(','), '4,5,6');
+  assert.ok(candidates.every(x => x.confidence === 0));
+  assert.equal(mod.confirmCrossVideoVisual(candidates, new Map()).identity, null);
+  const known = { ...identity, brand: 'Fixture', model: 'Alpha 22' };
+  assert.equal(mod.catalogConflict({ ...description, visible_text: [] }, known), false);
+  assert.equal(mod.catalogConflict({ ...description, model_candidate: 'Alpha 23' }, known), true);
+  assert.equal(mod.catalogConflict({ ...description, brand_candidate: 'Other' }, known), true);
+  assert.equal(mod.catalogConflict({ ...description, color: 'yellow' }, known), true);
+});
+
+test('family nominations need the full visual threshold and never authorize an exact mapping', () => {
+  const item = { ...identity, family: 'Ridge', model: 'Ridge 20', variant_id: 'R20' };
+  const input = { ...description, model_candidate: 'Ridge' };
+  const candidates = mod.crossVideoCanonicalCandidates({description: input, identities: [item]});
+  assert.equal(candidates[0].reason, 'family_candidate');
+  assert.equal(mod.catalogConflict(input, item), false);
+  assert.equal(mod.catalogConflict({ ...input, model_candidate: 'Ridge 200' }, item), true);
+  const compare = overrides => mod.confirmCrossVideoVisual(candidates, new Map([
+    [item.canonical_key, { ...strongVisual, ...overrides }],
+  ]));
+  assert.equal(compare({ similarity: .939 }).identity, null);
+  assert.equal(compare({ confidence: .939 }).identity, null);
+  assert.equal(compare({ matching_details: [] }).identity, null);
+  const reading = value => ({ value, basis: 'image', confidence: .96 });
+  const evidence = { source: { ...strongVisual.source, model: reading('Ridge') },
+    candidate: { ...strongVisual.candidate, model: reading('Ridge 20') } };
+  const match = compare(evidence);
+  assert.equal(match.suggestion_only, true);
+  assert.equal(match.canonical_key, item.canonical_key);
+  assert.equal(compare({ ...evidence, source: {model: reading('Ridge 30')} }).identity, null);
+  assert.equal(compare({ ...evidence, source: {color: reading('white')} }).identity, null);
+  const sister = { ...item, variant_id: 'R30', model: 'Ridge 30', canonical_key: 'sister' };
+  const both = mod.crossVideoCanonicalCandidates({description: input, identities: [item, sister]});
+  const tied = mod.confirmCrossVideoVisual(both, new Map([[item.canonical_key, strongVisual], ['sister', strongVisual]]));
+  assert.equal(tied.reason, 'ambiguous');
+  assert.equal(tied.identity, null);
+});

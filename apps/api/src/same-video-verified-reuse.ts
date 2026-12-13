@@ -1,8 +1,9 @@
+import { catalogModelEvidence, compareModelReadings } from './identity-evidence.js';
 import type { ObjectDescription } from './types.js';
 import type { CanonicalProductIdentity } from './canonical-product-memory.js';
 import type { VerifiedProductMapping } from './verified-product-mapping.js';
 import { normalizeIdentityText } from './canonical-product-memory.js';
-import { canonical, colorToken, compatible, phrase, type ImageComparison } from './verification-evidence.js';
+import { canonical, colorToken, compatible, type ImageComparison } from './verification-evidence.js';
 
 export type SameVideoReuseReason =
   | 'model_exact'
@@ -161,7 +162,8 @@ export function chooseSameVideoVerifiedReuse(input: {
 
     const expectedModel = normalizeIdentityText(identity.model);
     const observedModel = normalizeIdentityText(input.description.model_candidate);
-    if (expectedModel && observedModel && expectedModel !== observedModel) {
+    const modelState = catalogModelEvidence(input.description.model_candidate, identity);
+    if (modelState === 'contradiction') {
       strongestMiss = { mapping: null, canonical_key: null, confidence: 0, reason: 'model_conflict' };
       continue;
     }
@@ -172,7 +174,7 @@ export function chooseSameVideoVerifiedReuse(input: {
       continue;
     }
 
-    if (expectedModel && observedModel && expectedModel === observedModel) {
+    if (modelState === 'agreement' && expectedModel && observedModel && expectedModel === observedModel) {
       matches.push({ mapping, canonical_key: identity.canonical_key, confidence: 1, reason: 'model_exact', requires_visual: false });
       continue;
     }
@@ -186,7 +188,7 @@ export function chooseSameVideoVerifiedReuse(input: {
       && signals.color === true
       && signals.secondarySignals >= 2;
 
-    if (strongText || partialIdentity || structuralCandidate) {
+    if (modelState === 'partial_agreement' || strongText || partialIdentity || structuralCandidate) {
       const confidence = strongText ? 0.9 : partialIdentity ? 0.82 : 0.72;
       matches.push({
         mapping,
@@ -209,40 +211,8 @@ export function chooseSameVideoVerifiedReuse(input: {
 }
 
 
-/** A model reference that is a code (M46197, II5381-417), as opposed to a name (Speedy 25). */
-// Readings arrive normalised ("fp 1977706", "ii5381 417"): a code has digits and no real word in it.
-const modelCode = (value: string) => /\d/.test(value) && !value.split(' ').some(token => /^\p{L}{3,}$/u.test(token));
-
-/**
- * Do two model readings name different products?
- *
- * The verifier reports a model as free text: the roster's own wording for the
- * candidate ("Side Trunk PM") and whatever it could read for the click ("Side
- * Trunk"). Comparing those for string equality called every difference in
- * naming detail a contradiction, and vetoed the correct candidate on most
- * clicks. They contradict only when they cannot be the same thing:
- * - two names where neither is a whole-word part of the other
- *   ("Side Trunk" vs "Side Trunk PM" agree; "PM" vs "MM", "Speedy 25" vs
- *   "Speedy 30", "Neverfull" vs "CarryAll" do not);
- * - two codes that differ.
- * A code and a name are different kinds of reference and say nothing about
- * each other. This only ever removes a veto; it never counts as agreement.
- */
 export function modelNamesContradict(a: string, b: string): boolean {
-  if (a === b) return false;
-  const [codeA, codeB] = [modelCode(a), modelCode(b)];
-  if (codeA !== codeB) return false;
-  if (codeA) return true;
-  if (phrase(a, b) || phrase(b, a)) return false;
-  // One name written inside the other is the same model described more fully:
-  // "Noe" and "NeoNoe", "Speedy" and "Speedy Bandouliere 25". A contradiction
-  // needs two different models, not a short and a long name for one.
-  const [short, long] = [normalizeModelName(a), normalizeModelName(b)].sort((x, y) => x.length - y.length);
-  return !(short.length >= 3 && long.includes(short));
-}
-
-function normalizeModelName(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return compareModelReadings(a, b) === 'contradiction';
 }
 
 const CRITICAL_ATTRIBUTES = ['subtype', 'color', 'sleeve', 'brand', 'model', 'material'] as const;
@@ -941,6 +911,8 @@ export function distinctiveTextSameVideoReuse(input: {
 }): SameVideoReuseDecision {
   const eligible = eligibleSameVideoCanonicalCandidates(input);
   const matches = eligible.filter(({ mapping, identity }) => {
+    const modelState = catalogModelEvidence(input.description.model_candidate, identity);
+    if (modelState === 'partial_agreement' || modelState === 'contradiction') return false;
     // This shortcut is only authoritative for explicitly promoted product tracks.
     if (!mapping.track_id || mapping.track_id !== identity.canonical_key) return false;
 
@@ -992,7 +964,8 @@ export function exactModelSameVideoReuse(input: {
   if (!observedModel) return { mapping: null, canonical_key: null, confidence: 0, reason: 'no_candidate' };
 
   const matches = eligibleSameVideoCanonicalCandidates(input).filter(({ identity }) =>
-    Boolean(identity.model) && normalizeIdentityText(identity.model) === observedModel);
+    Boolean(identity.model) && normalizeIdentityText(identity.model) === observedModel
+    && catalogModelEvidence(input.description.model_candidate, identity) === 'agreement');
 
   if (matches.length !== 1) {
     return {

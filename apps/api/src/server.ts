@@ -38,7 +38,7 @@ import { advancingRosterFamiliesCapped, interleaveFamilyRepresentatives, confirm
 import { eligibleSameVideoCanonicalCandidates, resolveSameVideoReuse, identityWithTrustedVpmObservations, rankSameVideoRosterCandidates, retrieveSameVideoRosterCandidates, reuseVerifiedAppearance, unresolvedRosterCandidateKeys, type SameVideoCanonicalCandidate, type SameVideoReuseDecision } from './same-video-verified-reuse.js';
 import { shortHash } from './roster-outline.js';
 import { canonicalIdentityHasMerchantOffer, canonicalProductIdentity, preferredCanonicalReference, type CanonicalProductIdentity } from './canonical-product-memory.js';
-import { confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
+import { catalogConflict, visualShortlist, confirmCrossVideoVisual, crossVideoCanonicalCandidates, type CrossVideoReuseDecision } from './cross-video-verified-reuse.js';
 import { authorizeAdminSession, createAdminInvite, createBootstrapAdmin, redeemAdminInvite, auditAdminAction, type AdminAccessNamespaceLike } from './admin-access.js';
 import { fetchProductPageMetadata } from './product-page-enrichment.js';
 import { recoverVerifiedProductImage } from './verified-image-recovery.js';
@@ -116,6 +116,8 @@ export interface Env {
   VERIFIED_PRODUCT_MAPPINGS_JSON?: string;
   VERIFIED_PRODUCT_TEST_MODE?: string;
   VISUAL_PRODUCT_INDEX?: string;
+  /** Trusted local catalog adapter. Never populated from request parameters. */
+  visualCatalog?: (image: NonNullable<ReturnType<typeof parseSourceImage>>) => Promise<CanonicalProductIdentity[]>;
   ALPHA_INSTALL_RATE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> };
   ALPHA_GLOBAL_RATE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> };
   AI?: WorkersAiBinding & CloudflareVisionBinding;
@@ -1914,6 +1916,7 @@ async function confirmSameVideoReuseWithImage(
 
 
 type CrossVideoVisualCheck = {
+  suggestion?: ProductCandidate;
   decision: CrossVideoReuseDecision;
   compared: number;
   failures: number;
@@ -1953,6 +1956,7 @@ async function confirmCrossVideoReuseWithImage(
   retrievalAction: CanonicalRetrievalAction,
   ledger: SubrequestLedger,
   readAsset: ReturnType<typeof catalogAssetReader>,
+  allowVisual: boolean,
 ): Promise<CrossVideoVisualCheck> {
   const noDecision: CrossVideoReuseDecision = {
     identity: null,
@@ -1996,7 +2000,18 @@ async function confirmCrossVideoReuseWithImage(
     if (!identityMap.has(identity.canonical_key)) identityMap.set(identity.canonical_key, identity);
   }
   const identities = [...identityMap.values()];
-  const candidates = crossVideoCanonicalCandidates({ description, identities });
+  let candidates = crossVideoCanonicalCandidates({ description, identities });
+  // A family hint cannot displace the independent visual shortlist, authorize
+  // an unreviewed lookup or bypass an unresolved roster.
+  const allowDiscovery = allowVisual && env.BENCHMARK_MODE === 'true';
+  if (!allowDiscovery) candidates = candidates.filter(c => c.reason !== 'family_candidate');
+  const discover = candidates.every(c => c.reason === 'family_candidate') && allowDiscovery
+    && env.VISUAL_PRODUCT_INDEX === 'true' && env.visualCatalog;
+  if (discover) {
+    const ranked = visualShortlist(await discover(sourceImage).catch(() => []), excludeCanonicalKeys);
+    if (ranked.length) candidates = ranked;
+  }
+  const suggestionOnly = candidates.some(c => c.suggestion_only || c.reason === 'visual_candidate');
   if (!candidates.length) return empty;
 
   const rows = candidates.slice(0, 8).flatMap((candidate) => {
@@ -2022,7 +2037,7 @@ async function confirmCrossVideoReuseWithImage(
       } as ProductCandidate,
     }];
   });
-  if (!rows.length) return { ...empty, decision: { ...noDecision, reason: 'visual_rejected' } };
+  if (!rows.length || (suggestionOnly && rows.length !== candidates.length)) return { ...empty, decision: { ...noDecision, reason: 'visual_rejected' } };
 
   const visionRoute = env.VISION_PROVIDER === 'openrouter' ? openAIVisionCredentials(env) : null;
   const useOpenRouter = Boolean(visionRoute);
@@ -2035,11 +2050,11 @@ async function confirmCrossVideoReuseWithImage(
     key,
     model,
     sourceImage,
-    description,
+    suggestionOnly ? rosterVerifierDescription(description) : description,
     rows.map((row) => row.product),
-    context,
+    suggestionOnly ? undefined : context,
     { ...imageRequestBudget(), ledger },
-    { ...verifierOptions(env, useOpenRouter), ...(env.VERIFIED_PRODUCT_LEDGER ? { readAsset } : {}) },
+    { ...verifierOptions(env, useOpenRouter), ...(suggestionOnly ? { pixelOnlySource: true } : {}), ...(env.VERIFIED_PRODUCT_LEDGER ? { readAsset } : {}) },
   ).catch(() => null);
   if (!images) {
     return {
@@ -2055,8 +2070,22 @@ async function confirmCrossVideoReuseWithImage(
     const comparison = images.comparisons.get(candidateKey(row.product));
     if (comparison) comparisons.set(row.candidate.canonical_key!, comparison);
   }
+  const checked = confirmCrossVideoVisual(rows.map(row => row.candidate), comparisons);
+  // Keep blind suggestions out of the verified mapping and learning paths.
+  const limited = suggestionOnly || checked.suggestion_only;
+  const winner = limited && comparisons.size === rows.length && checked.identity
+    && !catalogConflict(description, checked.identity)
+    && !criticalContradictionKey(comparisons.get(checked.identity.canonical_key)!)
+    ? rows.find(row => row.candidate.canonical_key === checked.canonical_key) : undefined;
   return {
-    decision: confirmCrossVideoVisual(rows.map((row) => row.candidate), comparisons),
+    decision: limited ? { ...noDecision, reason: winner ? 'visual_candidate' : 'visual_rejected' } : checked,
+    ...(winner ? { suggestion: { ...winner.product, provenance: 'catalog_suggestion',
+      id: 'catalog-suggestion:' + winner.product.id,
+      result_class: 'SIMILAR' as const, relationship: 'SIMILAR' as const,
+      verification_status: 'multimodal' as const,
+      verification_image_similarity: checked.visual_similarity,
+      verification_image_confidence: checked.visual_confidence,
+    } } : {}),
     compared: images.compared,
     failures: images.failures,
     failure_reasons: images.failure_reasons ?? {},
@@ -3672,6 +3701,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           canonicalRetrievalAction,
           ledger,
           readCatalogAsset,
+          !canonicalRows.length && !durableMappings.length && !reviewedNegativeKeys.size,
         );
         crossVideoReuse = crossVideoVisualCheck.decision;
         if (crossVideoReuse.identity && (crossVideoReuse.equivalent_canonical_keys?.length ?? 0) > 1) {
@@ -4084,6 +4114,11 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       if (dropped > 0) {
         resolved.verification.contradictions['related_without_identity_evidence'] =
           (resolved.verification.contradictions['related_without_identity_evidence'] ?? 0) + dropped;
+      }
+      const blind = crossVideoVisualCheck.suggestion;
+      if (blind && !rosterSuggestions.length && !resolved.products.some(p => p.result_class === 'EXACT' || p.destination === blind.destination)) {
+        resolved.products.unshift(blind);
+        if (resolved.state === 'NO_RESULTS') resolved.state = 'RESULTS';
       }
       if (rosterSuggestions.length) {
         const suggested = new Set(rosterSuggestions.map(product => product.destination));

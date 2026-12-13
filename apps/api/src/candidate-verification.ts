@@ -1,3 +1,4 @@
+import { compareModelReadings } from './identity-evidence.js';
 import type { ObjectDescription } from './types.js';
 import { accessoryContradiction, type CanonicalRelationship, type ProductCandidate, type ProductContext } from './commerce.js';
 import { attributes, canonical, compatible, gender, ageGroup, normalize, phrase, productType, sleeve, type Attribute, type Evidence, type ImageComparison } from './verification-evidence.js';
@@ -127,6 +128,8 @@ function groundedIdentity(description: ObjectDescription, observed: Evidence, co
     const readable = fields.some(field => (description.evidence_confidence?.[field] ?? description.identity_confidence) >= HIGH
       && description[field].some(text => phrase(text, value)));
     if (!readable) return false;
+    // A family label repeated by both images cannot prove the catalog variant.
+    if (key === 'model' && observed.model && compareModelReadings(value, observed.model.value) !== 'agreement') return false;
     // Real provider metadata or candidate pixels can corroborate the identifier.
     // A title hit or model-generated "metadata" that the provider never supplied cannot.
     const image = comparison.candidate[key];
@@ -170,6 +173,7 @@ export function classifyCanonicalRelationship(
   const observed = candidateEvidence(candidate);
   const matched = new Set<Attribute>();
   let identityConflict = false;
+  let unresolvedIdentifiers = false;
 
   for (const key of attributes) {
     const source = comparison?.source[key];
@@ -181,6 +185,16 @@ export function classifyCanonicalRelationship(
     for (const item of evidence) {
       if (!item) continue;
       const b = canonical(key, item.value)!;
+      if (key === 'model') {
+        const state = compareModelReadings(a, b);
+        if (state === 'partial_agreement') continue;
+        // Both identifiers are present but incomparable. Keep verification
+        // open without promoting an unresolved listing beyond RELATED.
+        if (state === 'unknown') {
+          if (selected.confidence >= HIGH && item.confidence >= HIGH) unresolvedIdentifiers = true;
+          continue;
+        }
+      }
       if (!compatible(key, a, b)) {
         if (selected.confidence >= HIGH && item.confidence >= HIGH) identityConflict = true;
       } else if (selected.confidence >= 0.6 && item.confidence >= 0.6) {
@@ -191,6 +205,7 @@ export function classifyCanonicalRelationship(
 
   for (const key of ['brand', 'model'] as const) {
     const value = expected[key]?.value;
+    if (key === 'model' && observed.model && compareModelReadings(value, observed.model.value) !== 'agreement') continue;
     if (!identityConflict && value && phrase(candidate.title, value) && (expected[key]?.confidence ?? 0) >= 0.6) matched.add(key);
   }
 
@@ -200,7 +215,7 @@ export function classifyCanonicalRelationship(
     comparison,
     matched,
     groundedIdentity(description, observed, comparison),
-    identityConflict,
+    identityConflict || unresolvedIdentifiers,
   );
 }
 
@@ -223,6 +238,7 @@ export function verifyCandidate(
   let score = 0;
   let brandDisagrees = false;
   let identityConflict = false;
+  let unresolvedIdentifiers = false;
   const contradicted = new Set<Attribute>();
   for (const key of attributes) {
     const selected = expected[key];
@@ -232,6 +248,16 @@ export function verifyCandidate(
     for (const item of evidence) {
       if (!item) continue;
       const b = canonical(key, item.value)!;
+      if (key === 'model') {
+        const state = compareModelReadings(a, b);
+        if (state === 'partial_agreement') continue;
+        // Both identifiers are present but incomparable. Keep verification
+        // open without promoting an unresolved listing beyond RELATED.
+        if (state === 'unknown') {
+          if (selected.confidence >= HIGH && item.confidence >= HIGH) unresolvedIdentifiers = true;
+          continue;
+        }
+      }
       if (!compatible(key, a, b)) {
         if (key === 'brand') brandDisagrees = true;
         if (selected.confidence >= HIGH && item.confidence >= HIGH) { identityConflict = true; contradicted.add(key); }
@@ -248,6 +274,7 @@ export function verifyCandidate(
   // Matching text corroborates identity; missing brand/model text never proves a mismatch.
   for (const key of ['brand', 'model'] as const) {
     const value = expected[key]?.value;
+    if (key === 'model' && observed.model && compareModelReadings(value, observed.model.value) !== 'agreement') continue;
     if (!brandDisagrees && !contradicted.has(key) && value && phrase(candidate.title, value) && !matched.has(key) && (expected[key]?.confidence ?? 0) >= 0.6) {
       matched.add(key); score += weights[key]; reasons.push(`${key} agrees (title)`);
     }
@@ -285,7 +312,7 @@ export function verifyCandidate(
   if (!strongVisual) reasons.push('strong visual agreement is absent; result cannot be Exact');
   // Search IDs and model guesses are not verified SKU evidence. Use the same
   // canonical Exact / Similar / Related classes throughout the resolver.
-  const result_class = canonicalRelationshipFromEvidence(description, candidate, comparison, matched, identityGrounded, identityConflict);
+  const result_class = canonicalRelationshipFromEvidence(description, candidate, comparison, matched, identityGrounded, identityConflict || unresolvedIdentifiers);
   if (!comparison) reasons.push('image comparison unavailable; identity remains uncertain');
   const identity = matched.has('brand') && matched.has('model')
     ? [expected.brand?.value, expected.model?.value, expected.subtype?.value, expected.color?.value, expected.gender?.value].map(normalize).join(':')
