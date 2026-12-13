@@ -515,3 +515,33 @@ test('another video verifies the stored catalog bytes without an HTTP self-fetch
   assert.ok(!hosts.includes('api.scoop.shop'));
   assert.ok(!(await response.json()).verified_mapping?.hit);
 });
+
+test('a timed-out cross-video check reports the elapsed time, attempt and failure on abstention', async () => {
+  const { env } = environment();
+  const rows = await learning.preparePartnerRoster(env, 'https://api.scoop.shop', input([offer('Speedy', 'SP-01')]), deps);
+  await learning.ingestPartnerRoster(env, rows);
+  Object.assign(env, { GEMINI_API_KEY: 'test-only', VERIFIER_MAX_ATTEMPTS: '1', BENCHMARK_MODE: 'true' });
+  let now = 1700000000000;
+  const server = loadModule(new URL('../src/server.ts', import.meta.url).pathname, {
+    Date: class extends Date { static now() { return now; } }, Error,
+    fetch: async url => {
+      assert.equal(new URL(String(url)).hostname, 'generativelanguage.googleapis.com');
+      now += 12000;
+      throw Object.assign(new Error('deadline'), { name: 'TimeoutError' });
+    },
+  });
+  const response = await server.default.fetch(new Request('https://api.scoop.shop/resolve-products', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ description: { ...description, model_candidate: 'Speedy' },
+      source_image: `data:${crop.mimeType};base64,${crop.data}`,
+      context: { platform: 'youtube', content_ref: 'video-B', timestamp_ms: 9000 } }),
+  }), env);
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.verified_mapping.hit, false);
+  assert.equal(result.verified_mapping.visual_failure_reasons.model_timeout, 1);
+  assert.equal(result.cost_usage.verification_usage.requests, 1);
+  assert.equal(result.timing.candidate_verification_ms, 12000);
+  assert.equal(result.latency_ms, 12000);
+  assert.equal(result.products.length, 0);
+});
