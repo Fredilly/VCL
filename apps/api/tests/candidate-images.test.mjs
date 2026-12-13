@@ -745,6 +745,12 @@ test('pixel-only rounds ask OpenRouter for schema-enforced output with an image-
   // The comparison switch: pixel-only input, plain JSON mode.
   await compareCandidateImages('k', 'some/model', image, description, [candidate], undefined, undefined, { provider: 'openrouter', pixelOnlySource: true, structuredOutput: false });
   assert.equal(bodies[2].response_format.type, 'json_object');
+  const finalists = [candidate, { ...candidate, id: 'other', image_reference: 'https://cdn.shopify.com/other.png' }];
+  const joint = await compareCandidateImages('k', 'some/model', image, description, finalists, undefined, undefined,
+    { provider: 'openrouter', pixelOnlySource: true, headToHead: true, batchSize: 1, maxAttempts: 1 });
+  assert.equal(joint.timing.batches.length, 1);
+  assert.equal(joint.timing.batches[0].images_loaded, 2);
+  assert.equal(bodies.length, 4);
 });
 
 test('pixel-only rounds constrain the Gemini source block to image basis; other rounds keep both values', async () => {
