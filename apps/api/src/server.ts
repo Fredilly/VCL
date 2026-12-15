@@ -3876,8 +3876,43 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           },
         });
       }
+      // No Exact from this video's roster, but the verifier found one or more
+      // roster products strongly alike. Show those, as SIMILAR, ahead of open-web
+      // results: the partner's own listing of the likely product is more useful
+      // than a web search, and it claims likeness, not identity.
+      const rosterComparisons = new Map(Object.entries(sameVideoVisualCheck.comparisons ?? {}));
+      // The detail-less fallback exists for a known family whose variant the crop
+      // cannot settle. When the family round identified no roster family at all,
+      // the object is not in this roster; surfacing the least-bad likeness then is
+      // a wrong-family guess, not an honest alternative. Keep the fallback only
+      // when a family advanced.
+      const familyStage = sameVideoVisualCheck.retrieval?.family_stage;
+      const familyIdentified = rosterFamilyIdentified(familyStage);
+      const rosterSuggestions: ProductCandidate[] = probableRosterCandidates({
+        candidates: canonicalRows,
+        comparisons: rosterComparisons,
+        description,
+        allowDetailLess: env.SIMILAR_FALLBACK === '1' && familyIdentified,
+        ...(familyStage ? { familyIdentified } : {}),
+        similarityFloor: Number(env.PROBABLE_SIMILARITY ?? '') || undefined,
+        confidenceFloor: Number(env.PROBABLE_CONFIDENCE ?? '') || undefined,
+      }).map(({ candidate, similarity, confidence }) => {
+        const base = verifiedMappingProduct(candidate.mapping);
+        return {
+          ...base,
+          id: `roster-candidate:${base.id}`,
+          result_class: 'SIMILAR' as const,
+          relationship: 'SIMILAR' as const,
+          identity_key: `roster-candidate:${verifiedIdentityKey(candidate.mapping.product_id)}`,
+          verification_status: 'multimodal' as const,
+          verification_image_similarity: similarity,
+          verification_image_confidence: confidence,
+          verification_score: Math.round(similarity * 100),
+          verification_reasons: ['strong visual match to a product in this video; not confirmed as the exact item'],
+        };
+      });
       const providers = commerceProviders(env);
-      if (!providers.length && !benchmarkMode) {
+      if (!providers.length && !benchmarkMode && !rosterSuggestions.length) {
         recordFailureState('commerce', 'NO_CONFIGURED_PROVIDER', false);
         // The shopping layer being unconfigured must not hide why identification
         // abstained: a caller that only sees NO_CONFIGURED_PROVIDER cannot tell a
@@ -3981,41 +4016,6 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           resolved.timing.verification_batches.push(...sameVideoVisualCheck.timing.batches);
         }
       }
-      // No Exact from this video's roster, but the verifier found one or more
-      // roster products strongly alike. Show those, as SIMILAR, ahead of open-web
-      // results: the partner's own listing of the likely product is more useful
-      // than a web search, and it claims likeness, not identity.
-      const rosterComparisons = new Map(Object.entries(sameVideoVisualCheck.comparisons ?? {}));
-      // The detail-less fallback exists for a known family whose variant the crop
-      // cannot settle. When the family round identified no roster family at all,
-      // the object is not in this roster; surfacing the least-bad likeness then is
-      // a wrong-family guess, not an honest alternative. Keep the fallback only
-      // when a family advanced.
-      const familyStage = sameVideoVisualCheck.retrieval?.family_stage;
-      const familyIdentified = rosterFamilyIdentified(familyStage);
-      const rosterSuggestions: ProductCandidate[] = probableRosterCandidates({
-        candidates: canonicalRows,
-        comparisons: rosterComparisons,
-        description,
-        allowDetailLess: env.SIMILAR_FALLBACK === '1' && familyIdentified,
-        ...(familyStage ? { familyIdentified } : {}),
-        similarityFloor: Number(env.PROBABLE_SIMILARITY ?? '') || undefined,
-        confidenceFloor: Number(env.PROBABLE_CONFIDENCE ?? '') || undefined,
-      }).map(({ candidate, similarity, confidence }) => {
-        const base = verifiedMappingProduct(candidate.mapping);
-        return {
-          ...base,
-          id: `roster-candidate:${base.id}`,
-          result_class: 'SIMILAR' as const,
-          relationship: 'SIMILAR' as const,
-          identity_key: `roster-candidate:${verifiedIdentityKey(candidate.mapping.product_id)}`,
-          verification_status: 'multimodal' as const,
-          verification_image_similarity: similarity,
-          verification_image_confidence: confidence,
-          verification_score: Math.round(similarity * 100),
-          verification_reasons: ['strong visual match to a product in this video; not confirmed as the exact item'],
-        };
-      });
       // Counts only, never model text: what the suggestion gate saw, so an empty
       // roster panel can be explained from the decision record instead of another
       // paid run. `material_readings_differ` counts comparisons where the two
@@ -4064,7 +4064,6 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         const exactCount = rest.filter(product => product.result_class === 'EXACT').length;
         // Anything already Exact stays on top; suggestions lead everything else.
         resolved.products = [...rest.slice(0, exactCount), ...rosterSuggestions, ...rest.slice(exactCount)];
-        if (resolved.state === 'NO_RESULTS') resolved.state = 'RESULTS';
       }
       const feedbackEvidenceKey = evidenceFingerprint(description);
       const feedbackFamilyKey = feedbackFamily({
@@ -4093,6 +4092,15 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         } catch (error) {
           logSafeError(error);
         }
+      }
+      // Creator offers stand on their own. Only a surviving, visually supported
+      // roster result can rescue a failed marketplace lookup after suppression.
+      if (resolved.products.some(product => rosterSuggestions.some(row => row.id === product.id))) {
+        const degraded = resolved.state === 'TEMPORARILY_UNAVAILABLE'
+          || resolved.provider_outcome === 'PROVIDER_BLOCKED' || (!providers.length && !benchmarkMode);
+        resolved.state = 'RESULTS';
+        if (degraded) resolved.provider_outcome = 'PARTIAL_FAILURE';
+        else if (resolved.provider_outcome === 'NO_MATCH') resolved.provider_outcome = 'OK';
       }
       const total_ms = Date.now() - started + (sameVideoVisualCheck.timing?.total_ms ?? 0);
       const failureState = resolved.state === 'TEMPORARILY_UNAVAILABLE' ? 'TEMPORARILY_UNAVAILABLE' : resolved.state === 'NO_RESULTS' ? 'NO_RESULTS' : undefined;

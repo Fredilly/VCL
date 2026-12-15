@@ -424,3 +424,34 @@ test('SKU-only import fails closed when no authentic image can be recovered', as
     input([{sku:'M14526',destination:'https://catalog.shop/products/trunkie-M14526'}]),
     depsNoImage,'test-brave-key'), /reference image missing/);
 });
+
+test('a visually supported creator listing remains shoppable without marketplace credentials', async () => {
+  const { env } = environment();
+  const supplied = offer('Orbit', 'A1');
+  await learning.ingestPartnerRoster(env, await learning.preparePartnerRoster(env, 'https://api.scoop.shop', input([supplied]), deps));
+  Object.assign(env, { GEMINI_API_KEY: 'test-only', SCOOP_SIMILAR_ONLY: 'true', PROBABLE_SIMILARITY: '0.65' });
+  const evidence = visual(.81);
+  const server = loadModule(new URL('../src/server.ts', import.meta.url).pathname, {
+    fetch: async (url, options) => {
+      if (new URL(String(url)).hostname === 'api.scoop.shop') return server.default.fetch(new Request(url, options), env);
+      assert.equal(new URL(String(url)).hostname, 'generativelanguage.googleapis.com');
+      const payload = { source: evidence.source, candidates: [{ ...evidence, attributes: evidence.candidate, index: 0 }] };
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] });
+    },
+  });
+  const resolve = () => server.default.fetch(new Request('https://api.scoop.shop/resolve-products', {
+    method: 'POST', headers: {'content-type': 'application/json'},
+    body: JSON.stringify({ description: { ...description, distinctive_features: ['panel stitching', 'clasp construction'] },
+      source_image: 'data:image/png;base64,' + crop.data, context: { platform: 'youtube', content_ref: 'video-A', timestamp_ms: 9000 } }),
+  }), env);
+  const response = await resolve();
+  const result = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(result));
+  assert.equal(result.state, 'RESULTS');
+  assert.equal(result.products.length, 1);
+  assert.equal(result.products[0].destination, supplied.destination);
+  assert.equal(result.products[0].result_class, 'SIMILAR');
+  assert.equal(result.verified_mapping.hit, false);
+  evidence.candidate.color.value = 'blue';
+  assert.equal((await resolve()).status, 503);
+});
