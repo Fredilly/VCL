@@ -1,5 +1,5 @@
 # Scoop sales playbook
-Updated 2026-12-21. Revenue sprint #610; separate creator experiment #608.
+Updated 2026-12-24. Revenue sprint #610; separate creator experiment #608. The outreach guardrail below supersedes any older sprint cadence, queue or follow-up script.
 
 ## Offer
 Managed shoppable-video pilot, not AI tooling or guaranteed sales. One authorized video, initially 3–5 verified products, up to 20 subject to evidence, up to 500 capped sessions, agreed duration and one report on actual product selections/outbound clicks. Sponsor/publisher founding test $500; creator test $99. $1,500 standard and $3,000 monthly are hypotheses. Agree limits and hard spending ceiling before payment. No new paid services; no implied partnership, invented metrics, or guaranteed traffic/conversions.
@@ -15,23 +15,18 @@ Managed shoppable-video pilot, not AI tooling or guaranteed sales. One authorize
 
 Qualify actual sponsored video, visible products, recurring campaigns, budget owner, permitted media path and distribution. Verify contact and sponsorship disclosure. Do not target random businesses or guess email addresses.
 
-## Current contact queue
-Six brand intros sent Dec 17, verified in Gmail Dec 21. No duplicate introductions; use existing threads. Other contacts are candidates until verified. Check other sending channels/CRM as well as Gmail before every send. Store addresses, private replies and actual contact history in private CRM/Gmail rather than repository.
-| Order | Organization / contact | Status | Tailored angle |
-|---|---|---|---|
-| 1 | The Volume / partnerships | No matching sent email Dec 1–21; verify other channels | Hoops Tonight sponsor inventory, permission and Rhone introduction |
-| 2 | Rhone / Pallavi | Sent Dec 17 | Hoops Tonight apparel |
-| 3 | Quince / Laurel | Sent Dec 17 | Products in creator outfits |
-| 3 | Vuori / Alexie | Sent Dec 17 | Apparel worn in collaborations |
-| 3 | Caraway / Reade | Sent Dec 17 | Cookware in recipe videos |
-| 3 | Mejuri / Madison | Sent Dec 17 | Jewelry in styling content |
-| 3 | Brooklinen / Janna | Sent Dec 17 | Bedding in home makeover videos |
-| 4 | Whalar or Gleam Futures | Candidate | One client campaign add-on |
-| 5 | Our Place, Cuts Clothing, True Classic | Candidate | Product-rich sponsored content |
-Other agency candidates: Night, Digital Brand Architects, Viral Nation. Find public business channels and verify.
+## Outreach guardrail and live queue
+The private CRM is the live queue; do not keep contact lists, addresses, replies or dated outreach plans in this repository.
+
+Before preparing any outreach:
+1. Resolve the organization, including brand, publisher, agency, known domains, aliases and the decision-maker. Classify the buyer using the table above.
+2. Check Gmail Sent, CRM interactions, drafts and any known form/DM/WhatsApp submissions at organization level. Another employee, inbox, domain, channel or campaign is not a fresh prospect. If history is unavailable or ambiguous, hold rather than assume the organization is new.
+3. Only a verified uncontacted, qualified organization may enter the first-touch queue. Use the relevant template, a real sponsored video and a verified, playable existing demo link. If evidence or the demo is missing, hold. Do not build new infrastructure merely to justify outreach.
+4. No repeat cold drafts, sends or follow-up timers, including holiday catch-up batches. Do not switch channels to bypass this rule. A genuine inbound reply can be handled in its original conversation, subject to ordinary approval; a separate explicit founder instruction is required for any unsolicited follow-up. Respect opt-outs and bounces.
+5. Record an actual send as CONTACTED, a genuine reply as ENGAGED, an agreed pilot as OPPORTUNITY, and confirmed payment as CLOSED_WON. Never infer engagement from silence, a draft or friendly testing.
 
 ## Copy templates
-45–90 words, plain founder voice, one relevant example and one question. Replace placeholders with verified evidence. No buzzwords or mass blasts.
+45–90 words, plain founder voice, one relevant example and one question. Replace placeholders with verified evidence and insert the working demo link before the CTA; no draft is send-ready without it. No buzzwords or mass blasts. First touch asks one buyer-specific question, not a meeting. Use the existing demo, not an imagined sponsor activation.
 
 ### Publisher first touch
 Hi [name/team],
@@ -69,25 +64,8 @@ Would you be interested in trying it on one of your videos?
 
 Fred
 
-### First follow-up (day 3–5, in original thread)
-Hi [name],
-
-One specific idea for [brand]: [tailored product/video use case]. We're offering a $500 one-video pilot with a capped shopping experience and a report on actual product clicks.
-
-Worth sending you the one-page pilot scope?
-
-Fred
-
-Prefer a new verified personalized demo and link. Never claim the asset exists until ready. If no asset exists, the scoped price is new information; prepare draft and check founder's desired proof threshold before sending.
-
-### Final follow-up (day 7–10)
-Hi [name],
-
-Quick final note: is making existing creator videos easier to shop something your team is exploring, or is it outside your remit?
-
-Fred
-
-Stop unless invited to continue. Defer follow-ups falling Dec 24–Jan 1 to Jan 4–6. Respect opt-outs and bounces.
+### Genuine reply
+Respond only to what the buyer actually asks or expresses interest in. Clarify the budget owner, named permitted episode and placement/distribution, existing links, what would be measured, and scope before quoting or accepting a paid pilot. Preserve existing approved links and track only what is actually observed. No automatic follow-up from a non-response.
 
 ## Operating rules
-One organization/contact/campaign key. Record source, video, role, thread ID, last/next contact, status, buyer budget, objection and payment in private CRM. Check replies/sent/drafts before send. No claim of partner status, traffic, attribution or ROI without evidence. Target one paid sponsor pilot by Dec 31. After 10 qualified buyer conversations with no willingness to pay $500, revisit offer, buyer and distribution before building. Full automated ingestion #249 remains gated. No paid lead database before paid pilot.
+One canonical organization key, with contacts and campaign interactions linked underneath. Record source, video, role, thread ID, verified contact history, status, buyer budget, objection and payment in private CRM. No timed cold follow-up next actions; check reply/sent/draft history before proposing outreach. No claim of partner status, traffic, attribution or ROI without evidence. Target one paid sponsor pilot by Dec 31. After 10 qualified buyer conversations with no willingness to pay $500, revisit offer, buyer and distribution before building. Full automated ingestion #249 remains gated. No paid lead database before paid pilot.
