@@ -1,5 +1,6 @@
 import { captureSelectionAtClientPoint, cropFrozenSelection, focusBox, selectionPoint, validatedAutoFocusBox, type FrameCaptureResult } from '../lib/frame-capture';
 import { captureNearbyFrames, nearbyCaptureLimitation } from '../lib/nearby-frame-capture';
+import { descriptionProductsFor, type DescriptionProduct } from '../lib/description-products';
 import { shouldAttemptVpmNearbyRecovery } from '../lib/vpm-quality-recovery';
 
 const OVERLAY_ID = 'vcl-overlay-root';
@@ -732,7 +733,64 @@ async function renderProducts(panel: HTMLElement, commerce: CommerceResponse, ev
   }
 }
 
+function showDescriptionProducts(products: readonly DescriptionProduct[]) {
+  const panel = basePanel('From the video description');
+  const note = document.createElement('div');
+  note.textContent = 'These product links come from the video description. No visual matching or model call is needed.';
+  Object.assign(note.style, { opacity: '0.72', lineHeight: '1.4', marginBottom: '12px' });
+  panel.appendChild(note);
+
+  for (const product of products) {
+    const card = document.createElement('div');
+    Object.assign(card.style, {
+      margin: '8px 0 0', border: '1px solid rgba(255,255,255,.10)', borderRadius: '14px',
+      background: 'rgba(255,255,255,.045)', overflow: 'hidden',
+    });
+    const row = document.createElement('a');
+    row.href = product.destination;
+    row.target = '_blank';
+    row.rel = 'noopener noreferrer';
+    Object.assign(row.style, {
+      display: 'grid', gridTemplateColumns: '64px 1fr', gap: '10px', padding: '10px',
+      color: '#fff', textDecoration: 'none',
+    });
+    const img = document.createElement('img');
+    img.src = product.image;
+    img.alt = '';
+    Object.assign(img.style, { width: '64px', height: '64px', objectFit: 'cover', borderRadius: '10px' });
+    row.appendChild(img);
+
+    const text = document.createElement('div');
+    const title = document.createElement('div');
+    title.textContent = product.title;
+    Object.assign(title.style, { fontWeight: '650', lineHeight: '1.28', letterSpacing: '-0.01em' });
+    const meta = document.createElement('div');
+    meta.textContent = `${product.price} ${product.currency} · ${product.colour}`;
+    Object.assign(meta.style, { opacity: '0.7', marginTop: '4px' });
+    const source = document.createElement('div');
+    source.textContent = 'quince.com';
+    Object.assign(source.style, { fontSize: '11px', opacity: '0.62', marginTop: '2px' });
+    text.append(title, meta, source);
+    row.appendChild(text);
+    card.appendChild(row);
+    panel.appendChild(card);
+  }
+
+  const footer = document.createElement('div');
+  footer.textContent = 'Not a Quince page. Checkout happens on Quince.';
+  Object.assign(footer.style, { opacity: '0.55', fontSize: '11px', marginTop: '14px' });
+  panel.appendChild(footer);
+  addClose(panel);
+}
+
 async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, supplied?: ObjectDescription, captureDebug?: unknown, stageTiming: Record<string, number | null> = {}) {
+  const descriptionProducts = typeof descriptionProductsFor === 'function'
+    ? descriptionProductsFor(surfaceContext(result.currentTime).content_ref)
+    : [];
+  if (descriptionProducts.length) {
+    showDescriptionProducts(descriptionProducts);
+    return;
+  }
   const scoopEventId = crypto.randomUUID();
   const interactionStarted = Date.now();
   const panel = basePanel('Searching…');
