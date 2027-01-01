@@ -2450,10 +2450,19 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function fallbackUiConfig() {
+  if (uiConfig && Array.isArray(uiConfig.loading_remarks)) return uiConfig;
+  return {
+    version: 1,
+    loading_remarks: Array.from({ length: 10 }, (_, index) => `Scoop loading message ${index + 1}…`),
+    discovery_percent: 5,
+  };
+}
+
 async function readRemoteConfig(env: Env): Promise<RemoteConfig> {
   const response = await verifiedLedgerRequest<{ config?: unknown }>(env, '/remote/config/get', {}).catch(() => null);
   if (response?.config && validateRemoteConfig(response.config)) return response.config;
-  return remoteConfigFromUiConfig(uiConfig);
+  return remoteConfigFromUiConfig(fallbackUiConfig());
 }
 
 async function writeRemoteConfig(env: Env, config: RemoteConfig): Promise<void> {
