@@ -43,6 +43,7 @@ import { authorizeAdminSession, createAdminInvite, createBootstrapAdmin, redeemA
 import { fetchProductPageMetadata } from './product-page-enrichment.js';
 import { recoverVerifiedProductImage } from './verified-image-recovery.js';
 import { ALPHA_VERIFIED_PRODUCT_SEEDS, alphaVerifiedCanonicalRowsForContent, alphaVerifiedCanonicalIdentitiesExcludingContent } from './alpha-verified-product-seeds.js';
+import { quinceDanaPilotPage } from './quince-pilot-page.js';
 import { buildRosterManifest, parseRosterIntake, parseVideoRef, renderIntakeCsv, renderIntakeReview, resolveRosterIntake, summarizeIntake, type IntakeDefaults, type IntakeDependencies, type IntakeItem, type IntakeSearchHit, type ResolvedIntakeItem } from './roster-intake.js';
 import { fetchPartnerCatalogMetadata } from './partner-catalog.js';
 import { fetchCatalogImage } from './candidate-images.js';
@@ -2436,6 +2437,16 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
   const path = new URL(request.url).pathname;
   if (request.method === 'GET' && path === '/health') {
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
+  }
+  if (request.method === 'GET' && path === '/pilot/quince-dana') {
+    return new Response(quinceDanaPilotPage(), {
+      status: 200,
+      headers: {
+        ...corsHeaders,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
   }
   if (request.method === 'GET' && path === '/alpha/status') {
     if (!alphaInviteRequired(env)) return jsonResponse({ required: false, active: true, ui_config: uiConfig });
