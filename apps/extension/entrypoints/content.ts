@@ -764,6 +764,7 @@ async function loadDescriptionProducts(contentRef: string | null, timestampMs?: 
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('roster timeout')), 1500)),
     ]);
     const products = Array.isArray(response?.products) ? response.products : [];
+    if (response?.unavailable === true) return { products: [], unavailable: true };
     const result = { products, unavailable: false };
     rosterCache.set(key, { expires: Date.now() + 30_000, result });
     if (rosterCache.size > 20) rosterCache.delete(rosterCache.keys().next().value as string);
@@ -787,6 +788,7 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
       video_id: surfaceContext().content_ref ?? 'unknown',
       product_id: campaignProduct.id ?? null,
       event_type: 'session',
+      session_id: alphaSessionId,
       qa: new URL(location.href).searchParams.get('scoop_qa') === '1',
     }).catch(() => undefined);
   }
@@ -809,6 +811,7 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
         video_id: surfaceContext().content_ref ?? 'unknown',
         product_id: product.id ?? product.destination,
         event_type: 'outbound_click',
+        session_id: alphaSessionId,
         qa: new URL(location.href).searchParams.get('scoop_qa') === '1',
       }).catch(() => undefined);
     });
@@ -846,6 +849,15 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
   addClose(panel);
 }
 
+function showRosterUnavailable() {
+  const panel = basePanel('Product roster unavailable');
+  const message = document.createElement('div');
+  message.textContent = 'Scoop could not check the curated product list. No visual search was started. Try again shortly.';
+  Object.assign(message.style, { opacity: '0.78', lineHeight: '1.4' });
+  panel.appendChild(message);
+  addClose(panel);
+}
+
 function showInferenceDisabled() {
   const panel = basePanel('Search temporarily unavailable');
   const message = document.createElement('div');
@@ -857,6 +869,10 @@ function showInferenceDisabled() {
 
 async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, supplied?: ObjectDescription, captureDebug?: unknown, stageTiming: Record<string, number | null> = {}) {
   const roster = await loadDescriptionProducts(surfaceContext(result.currentTime).content_ref, Math.round(result.currentTime * 1000));
+  if (roster.unavailable) {
+    showRosterUnavailable();
+    return;
+  }
   if (roster.products.length) {
     showDescriptionProducts(roster.products);
     return;
@@ -1194,6 +1210,10 @@ async function showSelectionPreview(clientX: number, clientY: number) {
   const currentTime = video instanceof HTMLVideoElement && Number.isFinite(video.currentTime) ? video.currentTime : null;
   const roster = await loadDescriptionProducts(surfaceContext(currentTime ?? undefined).content_ref,
     currentTime === null ? null : Math.round(currentTime * 1000));
+  if (roster.unavailable) {
+    showRosterUnavailable();
+    return;
+  }
   if (roster.products.length) {
     showDescriptionProducts(roster.products);
     return;

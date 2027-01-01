@@ -77,7 +77,8 @@ When Scoop opens a curated product list, it may send an anonymous campaign `sess
 - a campaign ID,
 - a video identifier,
 - a product ID or destination,
-- an event type and timestamp.
+- an event type and timestamp,
+- a random per-page session ID, used only for session deduplication; the API stores a hash, not the raw ID.
 
 These events are aggregated and not linked to an account or browsing history. They record only the user's Scoop interaction, not passive video viewing. Internal QA traffic is marked with `qa: true` and kept separate from live campaign counts.
 

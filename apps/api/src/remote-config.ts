@@ -44,7 +44,7 @@ export type RemoteConfig = {
 };
 
 export const REMOTE_CONFIG_SCHEMA_VERSION = 1;
-export const DEFAULT_MIN_EXTENSION_VERSION = '0.1.5';
+export const DEFAULT_MIN_EXTENSION_VERSION = '0.1.6';
 
 export function remoteConfigFromUiConfig(uiConfig: {
   version: number;

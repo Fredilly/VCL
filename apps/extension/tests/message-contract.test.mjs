@@ -11,7 +11,7 @@ const description = { category: 'drinkware', subcategory: 'mug', brand_candidate
   color: 'red', material: 'ceramic', style_attributes: ['plain'], visible_text: [], logos_markings: [], distinctive_features: [], hardware_details: [], shape_silhouette: [], search_terms: ['red mug'], confidence: 0.85, identity_confidence: 0 };
 const commerce = { query: { query: 'red mug' }, products: [], latency_ms: 12 };
 
-async function run({ visionStatus = 200, visionPayload = description, commerceStatus = 200, commercePayload = commerce, targeted = false, locateFails = false, improve = false } = {}) {
+async function run({ visionStatus = 200, visionPayload = description, commerceStatus = 200, commercePayload = commerce, targeted = false, locateFails = false, improve = false, rosterFails = false } = {}) {
   let listener;
   let requests = 0;
   const requestBodies = [];
@@ -25,13 +25,14 @@ async function run({ visionStatus = 200, visionPayload = description, commerceSt
     storage: { local: { get: async (key) => ({ [key]: storageState[key] }), set: async (value) => Object.assign(storageState, value) } }, runtime: {
     onMessage: { addListener(fn) { listener = fn; } },
     async sendMessage(message) {
+      if (message?.type === 'VCL_DESCRIPTION_PRODUCTS') return { products: [], unavailable: rosterFails };
       return await new Promise((resolve, reject) => {
         const keepChannelOpen = listener(message, { tab: { id: 1 }, frameId: 0 }, resolve);
         if (keepChannelOpen !== true) reject(new Error('Listener did not keep the channel open.'));
       });
     },
   } };
-  const context = vm.createContext({ exports: {}, browser, defineBackground: fn => fn(), console, AbortController,
+  const context = vm.createContext({ exports: {}, browser, defineBackground: fn => fn(), console, AbortController, AbortSignal, URLSearchParams, URL, setTimeout, clearTimeout,
     nearbyCaptureLimitation: () => undefined,
     captureNearbyFrames: async () => ({ frames: [{ id: 'previous', timestamp: 9.5, offset: -0.5, dataUrl: 'neighbor-pixels' }], attempts: [{ id: 'previous', status: 'captured' }], mode: 'player', restored: true }),
     shouldAttemptVpmNearbyRecovery: commerce => Boolean(commerce?.verified_mapping
@@ -42,10 +43,13 @@ async function run({ visionStatus = 200, visionPayload = description, commerceSt
     selectionPoint: () => ({ x: 0.75, y: 0.25 }), focusBox: () => 'focus', validatedTargetBox: () => 'target',
     cropFrozenSelection: async (selection, box) => ({ ...selection, dataUrl: box === 'focus' ? 'focus-pixels' : 'target-pixels' }),
     crypto: { randomUUID: () => 'regression-request' },
-    location: { hostname: 'www.youtube.com', href: 'https://www.youtube.com/watch?v=test' },
+    location: { hostname: 'www.youtube.com', href: 'https://www.youtube.com/watch?v=test', search: '?v=test' },
     document: { title: 'Test Video - YouTube', querySelector: () => null, createElement: element, getElementById: id => nodes.get(id), documentElement: element() },
     fetch: async (url, options) => {
-      if (String(url).includes('/description-products')) return Response.json({ products: [] });
+      if (String(url).includes('/description-products')) {
+        if (rosterFails) throw new Error('roster unavailable');
+        return Response.json({ products: [] });
+      }
       requests++;
       requestBodies.push(JSON.parse(options.body));
       await new Promise(resolve => setTimeout(resolve, 2));
@@ -66,6 +70,13 @@ async function run({ visionStatus = 200, visionPayload = description, commerceSt
   await new Promise(resolve => setTimeout(resolve, 10));
   return { panel: nodes.get('vcl-capture-result'), requests, requestBodies };
 }
+
+test('roster failure blocks paid inference and does not fall through to visual search', async () => {
+  const { panel, requests } = await run({ rosterFails: true });
+  console.log('DEBUG roster panel', panel.firstElementChild?.textContent, panel.children.map(c => c.textContent));
+  assert.equal(requests, 0);
+  assert.equal(panel.firstElementChild.textContent, 'Product roster unavailable');
+});
 
 test('valid vision response continues through commerce resolution', async () => {
   const { panel, requests, requestBodies } = await run();
