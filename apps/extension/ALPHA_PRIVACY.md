@@ -71,6 +71,18 @@ Operational logs may contain:
 
 Debug provenance UI is disabled unless explicitly built with the debug flag.
 
+## Campaign measurement
+
+When Scoop opens a curated product list, it may send an anonymous campaign `session` event and, when the viewer clicks a product, an `outbound_click` event. These events contain:
+- a campaign ID,
+- a video identifier,
+- a product ID or destination,
+- an event type and timestamp.
+
+These events are aggregated and not linked to an account or browsing history. They record only the user's Scoop interaction, not passive video viewing. Internal QA traffic is marked with `qa: true` and kept separate from live campaign counts.
+
+Roster configuration and loading remarks are fetched as data only. The extension does not execute remotely supplied code.
+
 ## Third-party processing
 
 Selected visual data can be processed by Scoop's configured model/provider path and commerce providers as required to resolve a product. Provider choice can change over time.

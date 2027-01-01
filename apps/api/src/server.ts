@@ -2462,8 +2462,8 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     const remote = await readRemoteConfig(env);
     const roster = contentRef ? remote.rosters[contentRef] : undefined;
     const fallback = descriptionProductsFor(contentRef);
-    let products: RemoteRosterProduct[] = roster && !roster.disabled
-      ? roster.products
+    let products: RemoteRosterProduct[] = roster
+      ? (roster.disabled ? [] : roster.products)
       : fallback.map((product) => ({ ...product, id: product.destination, description_only: true, campaign_id: 'quince-dana' }));
     products = products.filter((product) => !product.campaign_id || remote.campaigns[product.campaign_id]?.enabled !== false);
     let timedFallback = false;
