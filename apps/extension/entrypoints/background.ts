@@ -59,6 +59,15 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type === 'VCL_DESCRIPTION_PRODUCTS' && typeof message.content_ref === 'string') {
+      void fetch(`https://api.vcl.article6.org/description-products?content_ref=${encodeURIComponent(message.content_ref)}`)
+        .then(async (response) => {
+          const payload = await response.json().catch(() => ({ products: [] }));
+          sendResponse({ products: Array.isArray(payload?.products) ? payload.products : [] });
+        })
+        .catch(() => sendResponse({ products: [] }));
+      return true;
+    }
     if (message?.type === 'VCL_ALPHA_STATUS') {
       void Promise.all([getInstallId(), browser.storage.local.get(ALPHA_TOKEN_KEY)]).then(async ([installId, stored]) => {
         const token = typeof stored?.[ALPHA_TOKEN_KEY] === 'string' ? stored[ALPHA_TOKEN_KEY] : '';

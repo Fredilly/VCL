@@ -7,9 +7,8 @@ export type DescriptionProduct = {
   destination: string;
 };
 
-// Products taken from the YouTube description, resolved to their destination
-// product pages. These are shown from the description and never require a
-// model call or visual match.
+// Add new rosters here or in a database later. The extension asks the API for
+// these by content_ref; it does not bundle per-video rosters.
 export const DESCRIPTION_PRODUCTS: Record<string, readonly DescriptionProduct[]> = {
   'youtube:e-gL5lGyx6Q': [
     {

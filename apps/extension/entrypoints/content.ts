@@ -1,6 +1,5 @@
 import { captureSelectionAtClientPoint, cropFrozenSelection, focusBox, selectionPoint, validatedAutoFocusBox, type FrameCaptureResult } from '../lib/frame-capture';
 import { captureNearbyFrames, nearbyCaptureLimitation } from '../lib/nearby-frame-capture';
-import { descriptionProductsFor, type DescriptionProduct } from '../lib/description-products';
 import { shouldAttemptVpmNearbyRecovery } from '../lib/vpm-quality-recovery';
 
 const OVERLAY_ID = 'vcl-overlay-root';
@@ -303,6 +302,15 @@ type ObjectDescription = {
   confidence: number;
   identity_confidence: number;
   multi_frame?: { frames_used: number; changed_hypothesis: boolean; changed_fields: string[] };
+};
+
+type DescriptionProduct = {
+  title: string;
+  colour: string;
+  price: string;
+  currency: string;
+  image: string;
+  destination: string;
 };
 
 type ProductCandidate = {
@@ -733,6 +741,16 @@ async function renderProducts(panel: HTMLElement, commerce: CommerceResponse, ev
   }
 }
 
+async function loadDescriptionProducts(contentRef: string | null): Promise<readonly DescriptionProduct[]> {
+  if (!contentRef) return [];
+  try {
+    const response = await browser.runtime.sendMessage({ type: 'VCL_DESCRIPTION_PRODUCTS', content_ref: contentRef });
+    return Array.isArray(response?.products) ? response.products : [];
+  } catch {
+    return [];
+  }
+}
+
 function showDescriptionProducts(products: readonly DescriptionProduct[]) {
   const panel = basePanel('From the video description');
   const note = document.createElement('div');
@@ -784,9 +802,7 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
 }
 
 async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, supplied?: ObjectDescription, captureDebug?: unknown, stageTiming: Record<string, number | null> = {}) {
-  const descriptionProducts = typeof descriptionProductsFor === 'function'
-    ? descriptionProductsFor(surfaceContext(result.currentTime).content_ref)
-    : [];
+  const descriptionProducts = await loadDescriptionProducts(surfaceContext(result.currentTime).content_ref);
   if (descriptionProducts.length) {
     showDescriptionProducts(descriptionProducts);
     return;
