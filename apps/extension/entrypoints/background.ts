@@ -65,8 +65,9 @@ export default defineBackground(() => {
       void fetch(`https://api.vcl.article6.org/description-products?${query}`)
         .then(async (response) => {
           if (!response.ok) throw new Error('roster unavailable');
-          const payload = await response.json().catch(() => ({}));
-          sendResponse({ products: Array.isArray(payload?.products) ? payload.products : [], unavailable: false });
+          const payload = await response.json();
+          if (!payload || typeof payload !== 'object' || !Array.isArray(payload.products)) throw new Error('invalid roster response');
+          sendResponse({ products: payload.products, unavailable: false });
         })
         .catch(() => sendResponse({ products: [], unavailable: true }));
       return true;
