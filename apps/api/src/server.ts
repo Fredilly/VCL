@@ -2440,8 +2440,13 @@ async function writeRemoteConfig(env: Env, config: RemoteConfig): Promise<void> 
   await verifiedLedgerRequest(env, '/remote/config/put', { config });
 }
 
-async function recordCampaignEvent(env: Env, body: unknown): Promise<void> {
-  await verifiedLedgerRequest(env, '/remote/event', body);
+async function recordCampaignEvent(env: Env, body: unknown): Promise<{ accepted?: boolean } | null> {
+  return verifiedLedgerRequest<{ accepted?: boolean }>(env, '/remote/event', body).catch(() => null);
+}
+
+async function hashAnonymousSession(sessionId: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sessionId));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export default { async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
@@ -2464,7 +2469,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     const fallback = descriptionProductsFor(contentRef);
     let products: RemoteRosterProduct[] = roster
       ? (roster.disabled ? [] : roster.products)
-      : fallback.map((product) => ({ ...product, id: product.destination, description_only: true, campaign_id: 'quince-dana' }));
+      : fallback.map((product) => ({ ...product, description_only: true, campaign_id: 'quince-dana' }));
     products = products.filter((product) => !product.campaign_id || remote.campaigns[product.campaign_id]?.enabled !== false);
     let timedFallback = false;
     if (Number.isFinite(requestedTimestamp) && products.some((product) => product.start_ms !== undefined || product.end_ms !== undefined)) {
@@ -2737,21 +2742,30 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
   }
 
   if (request.method === 'POST' && path === '/campaign-event') {
-    const body = await request.json().catch(() => null) as { campaign_id?: unknown; video_id?: unknown; product_id?: unknown; event_type?: unknown; qa?: unknown } | null;
+    const body = await request.json().catch(() => null) as { campaign_id?: unknown; video_id?: unknown; product_id?: unknown; event_type?: unknown; qa?: unknown; session_id?: unknown } | null;
     if (!body || typeof body.campaign_id !== 'string' || typeof body.video_id !== 'string' || typeof body.event_type !== 'string'
         || body.campaign_id.length > 120 || body.video_id.length > 160 || body.event_type.length > 60) {
       return jsonResponse({ error: 'Invalid campaign event' }, 400);
     }
+    if (body.product_id !== undefined && body.product_id !== null && (typeof body.product_id !== 'string' || body.product_id.length > 220)) {
+      return jsonResponse({ error: 'Invalid product_id' }, 400);
+    }
+    if (body.session_id !== undefined && body.session_id !== null && (typeof body.session_id !== 'string' || body.session_id.length > 160)) {
+      return jsonResponse({ error: 'Invalid session_id' }, 400);
+    }
     const remote = await readRemoteConfig(env);
     const campaign = remote.campaigns[body.campaign_id];
     if (campaign && campaign.enabled === false) return jsonResponse({ accepted: false, reason: 'CAMPAIGN_DISABLED' });
-    await recordCampaignEvent(env, {
+    const sessionHash = typeof body.session_id === 'string' ? await hashAnonymousSession(body.session_id) : null;
+    const recorded = await recordCampaignEvent(env, {
       campaign_id: body.campaign_id,
       video_id: body.video_id,
-      product_id: typeof body.product_id === 'string' ? body.product_id.slice(0, 180) : null,
+      product_id: typeof body.product_id === 'string' ? body.product_id : null,
       event_type: body.event_type,
+      session_hash: sessionHash,
       qa: body.qa === true,
-    }).catch(() => null);
+    });
+    if (!recorded?.accepted) return jsonResponse({ error: 'Event persistence failed' }, 503);
     return jsonResponse({ accepted: true });
   }
   if (request.method === 'POST' && path === '/admin/remote-config') {

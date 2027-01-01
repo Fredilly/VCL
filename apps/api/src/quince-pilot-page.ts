@@ -1,4 +1,5 @@
 type PilotProduct = {
+  id: string;
   name: string;
   colour: string;
   price: string;
@@ -10,6 +11,7 @@ type PilotProduct = {
 // These are direct product links, so opening the page performs no inference.
 export const QUINCE_DANA_PRODUCTS: readonly PilotProduct[] = [
   {
+    id: '46296019828906',
     name: 'Mongolian Cashmere Crewneck Sweater',
     colour: 'Heather Grey',
     price: '$50',
@@ -17,6 +19,7 @@ export const QUINCE_DANA_PRODUCTS: readonly PilotProduct[] = [
     url: 'https://www.quince.com/women/cashmere/cashmere-crewneck-sweater?color=heather-grey&gender=women&size=xl&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=Pfn72KYZ',
   },
   {
+    id: '472399207163621',
     name: 'Mongolian Cashmere Shrunken Cable Tee',
     colour: 'Ivory',
     price: '$60',
@@ -24,6 +27,7 @@ export const QUINCE_DANA_PRODUCTS: readonly PilotProduct[] = [
     url: 'https://www.quince.com/women/women-s-mongolian-cashmere-cable-tee?color=ivory&gender=women&size=xl&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=r5C6cCW1',
   },
   {
+    id: '46325614903466',
     name: 'Lightweight Cotton Cashmere Link-Stitch Dolman Sweater',
     colour: 'Mocha Heather',
     price: '$39.90',
@@ -31,6 +35,7 @@ export const QUINCE_DANA_PRODUCTS: readonly PilotProduct[] = [
     url: 'https://www.quince.com/women/lightweight-cotton-cashmere-dolman-sleeve-sweater?color=mocha-heather&gender=women&size=l&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=oZqQ1jPT',
   },
   {
+    id: '472399207183563',
     name: '100% Organic Cotton Cropped Cable Crew Sweater',
     colour: 'Chocolate Plum Brown',
     price: '$55',
@@ -38,6 +43,7 @@ export const QUINCE_DANA_PRODUCTS: readonly PilotProduct[] = [
     url: 'https://www.quince.com/women/100-organic-cotton-cropped-cable-sweater?color=chocolate-plum-brown&gender=women&size=l&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=Ofc6JRgN',
   },
   {
+    id: '472399207182023',
     name: 'Cashmere Silk Boucle Relaxed Crewneck',
     colour: 'Doe Brown',
     price: '$110',
@@ -57,7 +63,7 @@ function escapeHtml(value: string): string {
 
 export function quinceDanaPilotPage(): string {
   const cards = QUINCE_DANA_PRODUCTS.map((product, index) => `
-        <a class="card" href="${escapeHtml(product.url)}" target="_blank" rel="noopener" aria-label="${escapeHtml(product.name)} at Quince">
+        <a class="card" data-product-id="${escapeHtml(product.id)}" href="${escapeHtml(product.url)}" target="_blank" rel="noopener" aria-label="${escapeHtml(product.name)} at Quince">
           <img src="${escapeHtml(product.image)}" alt="${escapeHtml(product.name)} in ${escapeHtml(product.colour)}" loading="lazy" />
           <span class="card-copy">
             <span class="card-meta">0${index + 1} / ${escapeHtml(product.colour)} / ${escapeHtml(product.price)}</span>
@@ -132,6 +138,39 @@ export function quinceDanaPilotPage(): string {
       <span>Prices and availability were checked 2026-12-21.</span>
     </footer>
   </main>
+  <script>
+    (() => {
+      const campaignId = 'quince-dana';
+      const videoId = 'youtube:e-gL5lGyx6Q';
+      const qa = new URLSearchParams(location.search).get('qa') === '1';
+      let sessionId = sessionStorage.getItem('scoop_pilot_session');
+      if (!sessionId) {
+        sessionId = crypto.randomUUID();
+        sessionStorage.setItem('scoop_pilot_session', sessionId);
+      }
+      const send = (eventType, productId) => {
+        const payload = JSON.stringify({
+          campaign_id: campaignId,
+          video_id: videoId,
+          product_id: productId,
+          event_type: eventType,
+          session_id: sessionId,
+          qa,
+        });
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon('https://api.vcl.article6.org/campaign-event', new Blob([payload], { type: 'application/json' }));
+        } else {
+          fetch('https://api.vcl.article6.org/campaign-event', {
+            method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: payload,
+          }).catch(() => undefined);
+        }
+      };
+      send('session', null);
+      for (const card of document.querySelectorAll('[data-product-id]')) {
+        card.addEventListener('click', () => send('outbound_click', card.getAttribute('data-product-id')));
+      }
+    })();
+  </script>
 </body>
 </html>`;
 }

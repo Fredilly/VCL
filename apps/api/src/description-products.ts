@@ -1,4 +1,5 @@
 export type DescriptionProduct = {
+  id: string;
   title: string;
   colour: string;
   price: string;
@@ -12,6 +13,7 @@ export type DescriptionProduct = {
 export const DESCRIPTION_PRODUCTS: Record<string, readonly DescriptionProduct[]> = {
   'youtube:e-gL5lGyx6Q': [
     {
+      id: '46296019828906',
       title: 'Mongolian Cashmere Crewneck Sweater',
       colour: 'Heather Grey',
       price: '50.00',
@@ -20,6 +22,7 @@ export const DESCRIPTION_PRODUCTS: Record<string, readonly DescriptionProduct[]>
       destination: 'https://www.quince.com/women/cashmere/cashmere-crewneck-sweater?color=heather-grey&gender=women&size=xl&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=Pfn72KYZ',
     },
     {
+      id: '472399207163621',
       title: 'Mongolian Cashmere Shrunken Cable Tee',
       colour: 'Ivory',
       price: '60.00',
@@ -28,6 +31,7 @@ export const DESCRIPTION_PRODUCTS: Record<string, readonly DescriptionProduct[]>
       destination: 'https://www.quince.com/women/women-s-mongolian-cashmere-cable-tee?color=ivory&gender=women&size=xl&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=r5C6cCW1',
     },
     {
+      id: '46325614903466',
       title: 'Lightweight Cotton Cashmere Link-Stitch Dolman Sweater',
       colour: 'Mocha Heather',
       price: '39.90',
@@ -36,6 +40,7 @@ export const DESCRIPTION_PRODUCTS: Record<string, readonly DescriptionProduct[]>
       destination: 'https://www.quince.com/women/lightweight-cotton-cashmere-dolman-sleeve-sweater?color=mocha-heather&gender=women&size=l&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=oZqQ1jPT',
     },
     {
+      id: '472399207183563',
       title: '100% Organic Cotton Cropped Cable Crew Sweater',
       colour: 'Chocolate Plum Brown',
       price: '55.00',
@@ -44,6 +49,7 @@ export const DESCRIPTION_PRODUCTS: Record<string, readonly DescriptionProduct[]>
       destination: 'https://www.quince.com/women/100-organic-cotton-cropped-cable-sweater?color=chocolate-plum-brown&gender=women&size=l&utm_campaign=Dana-Berez&utm_source=agentio&utm_medium=affiliate_youtube&utm_content=Ofc6JRgN',
     },
     {
+      id: '472399207182023',
       title: 'Cashmere Silk Boucle Relaxed Crewneck',
       colour: 'Doe Brown',
       price: '110.00',

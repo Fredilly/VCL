@@ -394,9 +394,14 @@ export class VerifiedProductLedger {
         return Response.json({ accepted: true });
       }
       if (path === '/remote/event') {
-        const body = await request.json() as { campaign_id?: unknown; video_id?: unknown; product_id?: unknown; event_type?: unknown; qa?: unknown };
+        const body = await request.json() as { campaign_id?: unknown; video_id?: unknown; product_id?: unknown; event_type?: unknown; qa?: unknown; session_hash?: unknown };
         if (typeof body?.campaign_id !== 'string' || typeof body?.video_id !== 'string' || typeof body?.event_type !== 'string') {
           return Response.json({ error: 'campaign_id, video_id and event_type required' }, { status: 400 });
+        }
+        if (body.event_type === 'session' && typeof body.session_hash === 'string') {
+          const dedupeKey = `remote:session:${body.campaign_id}:${body.video_id}:${body.session_hash}`;
+          if (await this.storage.get<boolean>(dedupeKey)) return Response.json({ accepted: true, duplicate: true });
+          await this.storage.put(dedupeKey, true);
         }
         const key = `remote:events:${body.campaign_id}:${body.video_id}:${typeof body.product_id === 'string' ? body.product_id : 'none'}:${body.event_type}:${body.qa === true ? 'qa' : 'live'}`;
         const current = await this.storage.get<number>(key) ?? 0;

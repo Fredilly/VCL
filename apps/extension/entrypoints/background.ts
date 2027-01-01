@@ -62,12 +62,13 @@ export default defineBackground(() => {
     if (message?.type === 'VCL_DESCRIPTION_PRODUCTS' && typeof message.content_ref === 'string') {
       const query = new URLSearchParams({ content_ref: message.content_ref });
       if (typeof message.timestamp_ms === 'number') query.set('timestamp_ms', String(message.timestamp_ms));
-      void fetch(`https://api.vcl.article6.org/description-products?${query}`, { signal: AbortSignal.timeout(1500) })
+      void fetch(`https://api.vcl.article6.org/description-products?${query}`)
         .then(async (response) => {
-          const payload = await response.json().catch(() => ({ products: [] }));
-          sendResponse({ products: Array.isArray(payload?.products) ? payload.products : [] });
+          if (!response.ok) throw new Error('roster unavailable');
+          const payload = await response.json().catch(() => ({}));
+          sendResponse({ products: Array.isArray(payload?.products) ? payload.products : [], unavailable: false });
         })
-        .catch(() => sendResponse({ products: [] }));
+        .catch(() => sendResponse({ products: [], unavailable: true }));
       return true;
     }
     if (message?.type === 'VCL_CAMPAIGN_EVENT' && typeof message.campaign_id === 'string' && typeof message.video_id === 'string'
@@ -80,6 +81,7 @@ export default defineBackground(() => {
           video_id: message.video_id,
           product_id: typeof message.product_id === 'string' ? message.product_id : null,
           event_type: message.event_type,
+          session_id: typeof message.session_id === 'string' ? message.session_id : null,
           qa: message.qa === true,
         }),
       }).then(async (response) => sendResponse({ accepted: response.ok && Boolean((await response.json().catch(() => ({})))?.accepted) }))
