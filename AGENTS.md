@@ -168,3 +168,7 @@ Result classes are `EXACT`, `SIMILAR`, and `RELATED`. `SPONSORED` is separate co
 - Bound database scans and storage growth. Never repeatedly rescan historical learning records on cron; use indexed hourly summaries. Preserve source corrections and verified identities. Retain derived hourly snapshots for 30 days with bounded cleanup.
 - New learning blobs have a conservative 16 MiB lifetime write allowance (4 MiB per blob), not a measurement of existing storage or a Cloudflare billing cap. Fail closed on exhausted budgets. Do not reset counters to bypass limits.
 - Require measured cost, quality and latency evidence before enabling new retrieval or provider routes. Keep experiments at $0 unless approved.
+
+## Commercial outreach
+
+For prospect classification, buyer-specific first-touch templates, and outreach decisions, read `docs/commercial/SALES_PLAYBOOK.md`. Use the private CRM as the live queue and verify organization-level contact history before preparing anything. Never schedule or draft repeat cold outreach through another contact or channel; follow the playbook's genuine-reply and explicit-founder-instruction guardrail.
