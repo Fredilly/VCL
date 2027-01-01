@@ -749,6 +749,27 @@ async function renderProducts(panel: HTMLElement, commerce: CommerceResponse, ev
 type RosterResult = { products: readonly DescriptionProduct[]; unavailable: boolean };
 const rosterCache = new Map<string, { expires: number; result: RosterResult }>();
 
+function isValidRosterProduct(value: unknown): value is DescriptionProduct {
+  if (!value || typeof value !== 'object') return false;
+  const product = value as Record<string, unknown>;
+  if (typeof product.id !== 'string' || !product.id.trim() || product.id.length > 220) return false;
+  if (typeof product.title !== 'string' || !product.title.trim() || product.title.length > 500) return false;
+  if (typeof product.destination !== 'string') return false;
+  try {
+    if (!/^https:\/\//i.test(new URL(product.destination).toString())) return false;
+  } catch {
+    return false;
+  }
+  if (product.colour !== undefined && typeof product.colour !== 'string') return false;
+  if (product.price !== undefined && typeof product.price !== 'string') return false;
+  if (product.currency !== undefined && typeof product.currency !== 'string') return false;
+  if (product.image !== undefined && typeof product.image !== 'string') return false;
+  if (product.campaign_id !== undefined && typeof product.campaign_id !== 'string') return false;
+  if (product.start_ms !== undefined && (typeof product.start_ms !== 'number' || !Number.isFinite(product.start_ms))) return false;
+  if (product.end_ms !== undefined && (typeof product.end_ms !== 'number' || !Number.isFinite(product.end_ms))) return false;
+  return true;
+}
+
 async function loadDescriptionProducts(contentRef: string | null, timestampMs?: number | null): Promise<RosterResult> {
   if (!contentRef) return { products: [], unavailable: false };
   const key = `${contentRef}:${typeof timestampMs === 'number' ? Math.round(timestampMs / 1000) : 'all'}`;
@@ -763,9 +784,11 @@ async function loadDescriptionProducts(contentRef: string | null, timestampMs?: 
       }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('roster timeout')), 1500)),
     ]);
-    const products = Array.isArray(response?.products) ? response.products : [];
-    if (response?.unavailable === true) return { products: [], unavailable: true };
-    const result = { products, unavailable: false };
+    if (response?.unavailable === true || !Array.isArray(response?.products)
+        || !response.products.every(isValidRosterProduct)) {
+      return { products: [], unavailable: true };
+    }
+    const result = { products: response.products, unavailable: false };
     rosterCache.set(key, { expires: Date.now() + 30_000, result });
     if (rosterCache.size > 20) rosterCache.delete(rosterCache.keys().next().value as string);
     return result;

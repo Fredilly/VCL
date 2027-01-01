@@ -13,7 +13,7 @@ test('remote config defaults preserve all 193 approved loading remarks', async (
   const config = configMod.remoteConfigFromUiConfig(uiConfig);
   assert.equal(config.loading.loading_remarks.length, 193);
   assert.equal(config.loading.rotation_ms, 2800);
-  assert.equal(config.min_supported_extension_version, '0.1.6');
+  assert.equal(config.min_supported_extension_version, '0.1.7');
   assert.ok(configMod.validateRemoteConfig(config));
 });
 

@@ -11,7 +11,7 @@ const description = { category: 'drinkware', subcategory: 'mug', brand_candidate
   color: 'red', material: 'ceramic', style_attributes: ['plain'], visible_text: [], logos_markings: [], distinctive_features: [], hardware_details: [], shape_silhouette: [], search_terms: ['red mug'], confidence: 0.85, identity_confidence: 0 };
 const commerce = { query: { query: 'red mug' }, products: [], latency_ms: 12 };
 
-async function run({ visionStatus = 200, visionPayload = description, commerceStatus = 200, commercePayload = commerce, targeted = false, locateFails = false, improve = false, rosterFails = false } = {}) {
+async function run({ visionStatus = 200, visionPayload = description, commerceStatus = 200, commercePayload = commerce, targeted = false, locateFails = false, improve = false, rosterFails = false, rosterResponse } = {}) {
   let listener;
   let requests = 0;
   const requestBodies = [];
@@ -25,7 +25,7 @@ async function run({ visionStatus = 200, visionPayload = description, commerceSt
     storage: { local: { get: async (key) => ({ [key]: storageState[key] }), set: async (value) => Object.assign(storageState, value) } }, runtime: {
     onMessage: { addListener(fn) { listener = fn; } },
     async sendMessage(message) {
-      if (message?.type === 'VCL_DESCRIPTION_PRODUCTS') return { products: [], unavailable: rosterFails };
+      if (message?.type === 'VCL_DESCRIPTION_PRODUCTS') return rosterResponse ?? { products: [], unavailable: rosterFails };
       return await new Promise((resolve, reject) => {
         const keepChannelOpen = listener(message, { tab: { id: 1 }, frameId: 0 }, resolve);
         if (keepChannelOpen !== true) reject(new Error('Listener did not keep the channel open.'));
@@ -76,6 +76,19 @@ test('roster failure blocks paid inference and does not fall through to visual s
   console.log('DEBUG roster panel', panel.firstElementChild?.textContent, panel.children.map(c => c.textContent));
   assert.equal(requests, 0);
   assert.equal(panel.firstElementChild.textContent, 'Product roster unavailable');
+});
+
+test('malformed or invalid roster responses are unavailable, not empty rosters', async () => {
+  for (const rosterResponse of [
+    { products: null },
+    {},
+    { products: [{ id: 'x', title: 'Bad destination', destination: 'javascript:alert(1)', price: '1', currency: 'USD', image: '' }] },
+    { products: [{ title: 'Missing id', destination: 'https://example.com/x', price: '1', currency: 'USD', image: '' }] },
+  ]) {
+    const { panel, requests } = await run({ rosterResponse });
+    assert.equal(requests, 0);
+    assert.equal(panel.firstElementChild.textContent, 'Product roster unavailable');
+  }
 });
 
 test('valid vision response continues through commerce resolution', async () => {

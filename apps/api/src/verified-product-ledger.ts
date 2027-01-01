@@ -398,15 +398,21 @@ export class VerifiedProductLedger {
         if (typeof body?.campaign_id !== 'string' || typeof body?.video_id !== 'string' || typeof body?.event_type !== 'string') {
           return Response.json({ error: 'campaign_id, video_id and event_type required' }, { status: 400 });
         }
-        if (body.event_type === 'session' && typeof body.session_hash === 'string') {
-          const dedupeKey = `remote:session:${body.campaign_id}:${body.video_id}:${body.session_hash}`;
-          if (await this.storage.get<boolean>(dedupeKey)) return Response.json({ accepted: true, duplicate: true });
-          await this.storage.put(dedupeKey, true);
-        }
-        const key = `remote:events:${body.campaign_id}:${body.video_id}:${typeof body.product_id === 'string' ? body.product_id : 'none'}:${body.event_type}:${body.qa === true ? 'qa' : 'live'}`;
-        const current = await this.storage.get<number>(key) ?? 0;
-        await this.storage.put(key, current + 1);
-        return Response.json({ accepted: true });
+        const qaMode = body.qa === true ? 'qa' : 'live';
+        const increment = async (store: VerifiedProductLedger['storage']) => {
+          if (body.event_type === 'session' && typeof body.session_hash === 'string') {
+            const dedupeKey = `remote:session:${body.campaign_id}:${body.video_id}:${body.session_hash}:${qaMode}`;
+            if (await store.get<boolean>(dedupeKey)) return Response.json({ accepted: true, duplicate: true });
+            await store.put(dedupeKey, true);
+          }
+          const key = `remote:events:${body.campaign_id}:${body.video_id}:${typeof body.product_id === 'string' ? body.product_id : 'none'}:${body.event_type}:${qaMode}`;
+          const current = await store.get<number>(key) ?? 0;
+          await store.put(key, current + 1);
+          return Response.json({ accepted: true });
+        };
+        return this.storage.transaction
+          ? await this.storage.transaction((store) => increment(store))
+          : await increment(this.storage);
       }
       if (path === '/remote/events/get') {
         const prefix = 'remote:events:';
