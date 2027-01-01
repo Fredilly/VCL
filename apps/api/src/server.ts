@@ -4109,10 +4109,11 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         };
       });
       const curatedRemote = await readRemoteConfig(env);
-      const curatedRoster = context?.content_ref ? curatedRemote.rosters[context.content_ref] : undefined;
+      const curatedContentRef = context?.platform && contentRef ? `${context.platform}:${contentRef}` : contentRef;
+      const curatedRoster = curatedContentRef ? curatedRemote.rosters[curatedContentRef] : undefined;
       const curatedProducts: readonly RemoteRosterProduct[] = curatedRoster
         ? (curatedRoster.disabled ? [] : curatedRoster.products)
-        : (context?.content_ref ? descriptionProductsFor(context.content_ref).map((product) => ({ ...product, campaign_id: 'quince-dana', description_only: true })) : []);
+        : (curatedContentRef ? descriptionProductsFor(curatedContentRef).map((product) => ({ ...product, campaign_id: 'quince-dana', description_only: true })) : []);
       const curated = curatedProducts.length ? curatedCommerceProvider(curatedProducts) : null;
       const providers = commerceProviders(env);
       if (curated) providers.unshift(curated);
