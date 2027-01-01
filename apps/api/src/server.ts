@@ -450,6 +450,27 @@ function commerceProviders(env: Env): NamedCommerceProvider[] {
   return [ebay, etsy, serpapi, brave].filter((entry): entry is NamedCommerceProvider => Boolean(entry));
 }
 
+function curatedCommerceProvider(products: readonly RemoteRosterProduct[]): NamedCommerceProvider {
+  const candidates: ProductCandidate[] = products.map((product) => ({
+    id: product.id,
+    title: product.title,
+    brand: product.brand ?? null,
+    model: null,
+    category: 'Apparel',
+    image_reference: product.image ?? null,
+    image_references: product.image ? [product.image] : [],
+    provenance: 'description_roster',
+    destination: product.destination,
+    price: product.price ?? null,
+    currency: product.currency ?? 'USD',
+    result_class: 'RELATED',
+    relationship: 'RELATED',
+    metadata: { ...(product.brand ? { brand: product.brand } : {}), ...(product.colour ? { color: product.colour } : {}) },
+    provider: 'curated',
+  }));
+  return { name: 'curated', tier: 'primary', provider: { search: async () => candidates } };
+}
+
 /**
  * Roster intake looks up seller pages, marketplace listings and reference images.
  * Etsy is excluded: its API images/data must not become permanent catalog assets.
@@ -4078,7 +4099,14 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
           verification_reasons: ['strong visual match to a product in this video; not confirmed as the exact item'],
         };
       });
+      const curatedRemote = await readRemoteConfig(env);
+      const curatedRoster = context?.content_ref ? curatedRemote.rosters[context.content_ref] : undefined;
+      const curatedProducts: readonly RemoteRosterProduct[] = curatedRoster
+        ? (curatedRoster.disabled ? [] : curatedRoster.products)
+        : (context?.content_ref ? descriptionProductsFor(context.content_ref).map((product) => ({ ...product, campaign_id: 'quince-dana', description_only: true })) : []);
+      const curated = curatedProducts.length ? curatedCommerceProvider(curatedProducts) : null;
       const providers = commerceProviders(env);
+      if (curated) providers.unshift(curated);
       if (!providers.length && !benchmarkMode && !rosterSuggestions.length) {
         recordFailureState('commerce', 'NO_CONFIGURED_PROVIDER', false);
         // The shopping layer being unconfigured must not hide why identification
@@ -4147,6 +4175,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
         : query);
       const routingActive = Boolean(routing && !routing.telemetry.failed);
       const routedProviders = routingActive && routing?.commerce_action === 'SKIP' ? [] : providers;
+      if (curated && !routedProviders.some((provider) => provider.name === 'curated')) routedProviders.unshift(curated);
       const routedQueries = !routingActive
         ? queries
         : routing?.commerce_action === 'SKIP'

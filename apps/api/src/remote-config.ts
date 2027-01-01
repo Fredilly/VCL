@@ -2,6 +2,7 @@ export type RemoteRosterProduct = {
   id: string;
   title: string;
   brand?: string;
+  colour?: string;
   price?: string;
   currency?: string;
   image?: string;
@@ -44,7 +45,7 @@ export type RemoteConfig = {
 };
 
 export const REMOTE_CONFIG_SCHEMA_VERSION = 1;
-export const DEFAULT_MIN_EXTENSION_VERSION = '0.1.7';
+export const DEFAULT_MIN_EXTENSION_VERSION = '0.1.8';
 
 export function remoteConfigFromUiConfig(uiConfig: {
   version: number;
