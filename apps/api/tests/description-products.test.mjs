@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadModule } from '../../api/tests/helpers/load-ts.mjs';
+import { loadModule } from './helpers/load-ts.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const productsMod = loadModule(resolve(here, '../lib/description-products.ts'));
+const productsMod = loadModule(resolve(here, '../src/description-products.ts'));
 
 test('Quince video has five description products with direct destinations', () => {
   const products = productsMod.descriptionProductsFor('youtube:e-gL5lGyx6Q');

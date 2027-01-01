@@ -45,6 +45,7 @@ async function run({ visionStatus = 200, visionPayload = description, commerceSt
     location: { hostname: 'www.youtube.com', href: 'https://www.youtube.com/watch?v=test' },
     document: { title: 'Test Video - YouTube', querySelector: () => null, createElement: element, getElementById: id => nodes.get(id), documentElement: element() },
     fetch: async (url, options) => {
+      if (String(url).includes('/description-products')) return Response.json({ products: [] });
       requests++;
       requestBodies.push(JSON.parse(options.body));
       await new Promise(resolve => setTimeout(resolve, 2));
