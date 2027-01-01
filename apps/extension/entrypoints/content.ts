@@ -784,7 +784,9 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
 }
 
 async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, supplied?: ObjectDescription, captureDebug?: unknown, stageTiming: Record<string, number | null> = {}) {
-  const descriptionProducts = descriptionProductsFor(surfaceContext(result.currentTime).content_ref);
+  const descriptionProducts = typeof descriptionProductsFor === 'function'
+    ? descriptionProductsFor(surfaceContext(result.currentTime).content_ref)
+    : [];
   if (descriptionProducts.length) {
     showDescriptionProducts(descriptionProducts);
     return;
