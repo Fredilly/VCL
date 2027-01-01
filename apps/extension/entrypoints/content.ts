@@ -203,7 +203,8 @@ const SEARCHING_QUIPS = [
   "The sloth is considering express shipping…",
 ] as const;
 
-let remoteLoadingConfig: { remarks: string[]; discoveryPercent: number } | undefined;
+let remoteLoadingConfig: { remarks: string[]; discoveryPercent: number; rotationMs: number } | undefined;
+let remoteInferenceDisabled = false;
 
 function applyLoadingConfig(value: unknown) {
   if (!value || typeof value !== 'object') return;
@@ -213,9 +214,11 @@ function applyLoadingConfig(value: unknown) {
       !config.loading_remarks.every((line: unknown) => typeof line === 'string' && line.trim().length > 0 && line.length <= 140) ||
       typeof config.discovery_percent !== 'number' || !Number.isInteger(config.discovery_percent) ||
       config.discovery_percent < 0 || config.discovery_percent > 20) return;
+  const rotation = config.rotation_ms === undefined ? 2800 : config.rotation_ms;
+  if (typeof rotation !== 'number' || !Number.isInteger(rotation) || rotation < 500 || rotation > 15000) return;
   const remarks = [...new Set<string>(config.loading_remarks)];
   if (remarks.length < 10 || !remarks.some(line => !/\bfound\b/i.test(line))) return;
-  remoteLoadingConfig = { remarks, discoveryPercent: config.discovery_percent };
+  remoteLoadingConfig = { remarks, discoveryPercent: config.discovery_percent, rotationMs: rotation };
 }
 
 function shuffledSearchingQuips(previous?: string) {
@@ -277,7 +280,7 @@ function startSearchingQuips(title: HTMLElement) {
       index = 0;
     }
     show(quips[index] ?? 'Searching…');
-  }, 2800);
+  }, remoteLoadingConfig?.rotationMs ?? 2800);
   return () => {
     active = false;
     window.clearInterval(interval);
@@ -305,12 +308,14 @@ type ObjectDescription = {
 };
 
 type DescriptionProduct = {
+  id?: string;
   title: string;
-  colour: string;
+  colour?: string;
   price: string;
   currency: string;
   image: string;
   destination: string;
+  campaign_id?: string;
 };
 
 type ProductCandidate = {
@@ -741,13 +746,30 @@ async function renderProducts(panel: HTMLElement, commerce: CommerceResponse, ev
   }
 }
 
-async function loadDescriptionProducts(contentRef: string | null): Promise<readonly DescriptionProduct[]> {
-  if (!contentRef) return [];
+type RosterResult = { products: readonly DescriptionProduct[]; unavailable: boolean };
+const rosterCache = new Map<string, { expires: number; result: RosterResult }>();
+
+async function loadDescriptionProducts(contentRef: string | null, timestampMs?: number | null): Promise<RosterResult> {
+  if (!contentRef) return { products: [], unavailable: false };
+  const key = `${contentRef}:${typeof timestampMs === 'number' ? Math.round(timestampMs / 1000) : 'all'}`;
+  const cached = rosterCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.result;
   try {
-    const response = await browser.runtime.sendMessage({ type: 'VCL_DESCRIPTION_PRODUCTS', content_ref: contentRef });
-    return Array.isArray(response?.products) ? response.products : [];
+    const response = await Promise.race([
+      browser.runtime.sendMessage({
+        type: 'VCL_DESCRIPTION_PRODUCTS',
+        content_ref: contentRef,
+        timestamp_ms: typeof timestampMs === 'number' ? timestampMs : undefined,
+      }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('roster timeout')), 1500)),
+    ]);
+    const products = Array.isArray(response?.products) ? response.products : [];
+    const result = { products, unavailable: false };
+    rosterCache.set(key, { expires: Date.now() + 30_000, result });
+    if (rosterCache.size > 20) rosterCache.delete(rosterCache.keys().next().value as string);
+    return result;
   } catch {
-    return [];
+    return { products: [], unavailable: true };
   }
 }
 
@@ -757,6 +779,17 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
   note.textContent = 'These product links come from the video description. No visual matching or model call is needed.';
   Object.assign(note.style, { opacity: '0.72', lineHeight: '1.4', marginBottom: '12px' });
   panel.appendChild(note);
+  const campaignProduct = products.find((product) => product.campaign_id);
+  if (campaignProduct?.campaign_id) {
+    void browser.runtime.sendMessage({
+      type: 'VCL_CAMPAIGN_EVENT',
+      campaign_id: campaignProduct.campaign_id,
+      video_id: surfaceContext().content_ref ?? 'unknown',
+      product_id: campaignProduct.id ?? null,
+      event_type: 'session',
+      qa: new URL(location.href).searchParams.get('scoop_qa') === '1',
+    }).catch(() => undefined);
+  }
 
   for (const product of products) {
     const card = document.createElement('div');
@@ -768,6 +801,17 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
     row.href = product.destination;
     row.target = '_blank';
     row.rel = 'noopener noreferrer';
+    row.addEventListener('click', () => {
+      if (!product.campaign_id) return;
+      void browser.runtime.sendMessage({
+        type: 'VCL_CAMPAIGN_EVENT',
+        campaign_id: product.campaign_id,
+        video_id: surfaceContext().content_ref ?? 'unknown',
+        product_id: product.id ?? product.destination,
+        event_type: 'outbound_click',
+        qa: new URL(location.href).searchParams.get('scoop_qa') === '1',
+      }).catch(() => undefined);
+    });
     Object.assign(row.style, {
       display: 'grid', gridTemplateColumns: '64px 1fr', gap: '10px', padding: '10px',
       color: '#fff', textDecoration: 'none',
@@ -783,7 +827,8 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
     title.textContent = product.title;
     Object.assign(title.style, { fontWeight: '650', lineHeight: '1.28', letterSpacing: '-0.01em' });
     const meta = document.createElement('div');
-    meta.textContent = `${product.price} ${product.currency} · ${product.colour}`;
+    meta.textContent = [product.price && product.currency ? `${product.price} ${product.currency}` : null,
+      product.colour].filter(Boolean).join(' · ');
     Object.assign(meta.style, { opacity: '0.7', marginTop: '4px' });
     const source = document.createElement('div');
     source.textContent = 'quince.com';
@@ -801,10 +846,23 @@ function showDescriptionProducts(products: readonly DescriptionProduct[]) {
   addClose(panel);
 }
 
+function showInferenceDisabled() {
+  const panel = basePanel('Search temporarily unavailable');
+  const message = document.createElement('div');
+  message.textContent = 'Scoop search is paused. Curated video products remain available.';
+  Object.assign(message.style, { opacity: '0.78', lineHeight: '1.4' });
+  panel.appendChild(message);
+  addClose(panel);
+}
+
 async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, supplied?: ObjectDescription, captureDebug?: unknown, stageTiming: Record<string, number | null> = {}) {
-  const descriptionProducts = await loadDescriptionProducts(surfaceContext(result.currentTime).content_ref);
-  if (descriptionProducts.length) {
-    showDescriptionProducts(descriptionProducts);
+  const roster = await loadDescriptionProducts(surfaceContext(result.currentTime).content_ref, Math.round(result.currentTime * 1000));
+  if (roster.products.length) {
+    showDescriptionProducts(roster.products);
+    return;
+  }
+  if (remoteInferenceDisabled) {
+    showInferenceDisabled();
     return;
   }
   const scoopEventId = crypto.randomUUID();
@@ -1131,7 +1189,16 @@ async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, s
   }
 }
 
-function showSelectionPreview(clientX: number, clientY: number) {
+async function showSelectionPreview(clientX: number, clientY: number) {
+  const roster = await loadDescriptionProducts(surfaceContext().content_ref);
+  if (roster.products.length) {
+    showDescriptionProducts(roster.products);
+    return;
+  }
+  if (remoteInferenceDisabled) {
+    showInferenceDisabled();
+    return;
+  }
   let cropFraction = 0.5;
   let manualOverride = false;
   let analysisCapture: Extract<FrameCaptureResult, { ok: true }> | null = null;
@@ -1246,9 +1313,26 @@ function showOverlay() {
   document.documentElement.appendChild(root);
 }
 
+function compareVersions(left: string, right: string): number {
+  const a = left.split('.').map((value) => Number.parseInt(value, 10) || 0);
+  const b = right.split('.').map((value) => Number.parseInt(value, 10) || 0);
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const diff = (a[index] ?? 0) - (b[index] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 async function ensureAlphaAccess(): Promise<boolean> {
   const status = await browser.runtime.sendMessage({ type: 'VCL_ALPHA_STATUS' }).catch(() => ({ required: true, active: false }));
   applyLoadingConfig(status && 'ui_config' in status ? status.ui_config : undefined);
+  remoteInferenceDisabled = status?.emergency_inference_disabled === true;
+  const minimum = typeof status?.min_supported_extension_version === 'string' ? status.min_supported_extension_version : null;
+  const current = browser.runtime.getManifest?.().version ?? '0.0.0';
+  if (minimum && compareVersions(current, minimum) < 0) {
+    window.alert(`This Scoop build (${current}) is below the supported version (${minimum}). Please update from the release link.`);
+    return false;
+  }
   if (!status?.required || status?.active) return true;
   const token = window.prompt('Paste your personal Scoop alpha invite code');
   if (!token?.trim()) return false;

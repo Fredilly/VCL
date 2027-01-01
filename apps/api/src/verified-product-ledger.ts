@@ -383,6 +383,38 @@ export class VerifiedProductLedger {
     if (request.method !== 'POST') return Response.json({ error: 'Not found' }, { status: 404 });
     const path = new URL(request.url).pathname;
 
+    if (path.startsWith('/remote/')) {
+      if (path === '/remote/config/get') {
+        return Response.json({ config: await this.storage.get<unknown>('remote:config:v1') ?? null });
+      }
+      if (path === '/remote/config/put') {
+        const body = await request.json() as { config?: unknown };
+        if (!body?.config) return Response.json({ error: 'config required' }, { status: 400 });
+        await this.storage.put('remote:config:v1', body.config);
+        return Response.json({ accepted: true });
+      }
+      if (path === '/remote/event') {
+        const body = await request.json() as { campaign_id?: unknown; video_id?: unknown; product_id?: unknown; event_type?: unknown; qa?: unknown };
+        if (typeof body?.campaign_id !== 'string' || typeof body?.video_id !== 'string' || typeof body?.event_type !== 'string') {
+          return Response.json({ error: 'campaign_id, video_id and event_type required' }, { status: 400 });
+        }
+        const key = `remote:events:${body.campaign_id}:${body.video_id}:${typeof body.product_id === 'string' ? body.product_id : 'none'}:${body.event_type}:${body.qa === true ? 'qa' : 'live'}`;
+        const current = await this.storage.get<number>(key) ?? 0;
+        await this.storage.put(key, current + 1);
+        return Response.json({ accepted: true });
+      }
+      if (path === '/remote/events/get') {
+        const prefix = 'remote:events:';
+        const rows = this.storage.list ? await this.storage.list<number>({ prefix }) : new Map<string, number>();
+        const events: Record<string, number> = {};
+        for (const [key, count] of rows) {
+          if (typeof count === 'number') events[key.slice(prefix.length)] = count;
+        }
+        return Response.json({ events });
+      }
+      return Response.json({ error: 'Not found' }, { status: 404 });
+    }
+
     if (path === '/neuron/status' || path === '/neuron/reserve' || path === '/neuron/commit' || path === '/neuron/release') {
       // Account-wide Workers AI accounting lives in this existing ledger; no new
       // Durable Object or alarm. The Durable Object serialises the read/modify/write.

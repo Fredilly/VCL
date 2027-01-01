@@ -45,6 +45,7 @@ import { recoverVerifiedProductImage } from './verified-image-recovery.js';
 import { ALPHA_VERIFIED_PRODUCT_SEEDS, alphaVerifiedCanonicalRowsForContent, alphaVerifiedCanonicalIdentitiesExcludingContent } from './alpha-verified-product-seeds.js';
 import { quinceDanaPilotPage } from './quince-pilot-page.js';
 import { descriptionProductsFor } from './description-products.js';
+import { remoteConfigFromUiConfig, validateRemoteConfig, type RemoteConfig, type RemoteRosterProduct } from './remote-config.js';
 import { buildRosterManifest, parseRosterIntake, parseVideoRef, renderIntakeCsv, renderIntakeReview, resolveRosterIntake, summarizeIntake, type IntakeDefaults, type IntakeDependencies, type IntakeItem, type IntakeSearchHit, type ResolvedIntakeItem } from './roster-intake.js';
 import { fetchPartnerCatalogMetadata } from './partner-catalog.js';
 import { fetchCatalogImage } from './candidate-images.js';
@@ -2428,6 +2429,21 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return diff === 0;
 }
 
+async function readRemoteConfig(env: Env): Promise<RemoteConfig> {
+  const response = await verifiedLedgerRequest<{ config?: unknown }>(env, '/remote/config/get', {}).catch(() => null);
+  if (response?.config && validateRemoteConfig(response.config)) return response.config;
+  return remoteConfigFromUiConfig(uiConfig);
+}
+
+async function writeRemoteConfig(env: Env, config: RemoteConfig): Promise<void> {
+  if (!validateRemoteConfig(config)) throw new Error('Invalid remote config');
+  await verifiedLedgerRequest(env, '/remote/config/put', { config });
+}
+
+async function recordCampaignEvent(env: Env, body: unknown): Promise<void> {
+  await verifiedLedgerRequest(env, '/remote/event', body);
+}
+
 export default { async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
   if (env.AUTONOMOUS_LOOP_ENABLED !== 'true') return;
   ctx.waitUntil(runHourlyAnalysis(env).catch((error) => {
@@ -2440,11 +2456,31 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     return jsonResponse({ service: 'vcl-api', status: 'ok' });
   }
   if (request.method === 'GET' && path === '/description-products') {
-    const contentRef = new URL(request.url).searchParams.get('content_ref')?.trim() || null;
-    const products = descriptionProductsFor(contentRef);
-    return new Response(JSON.stringify({ content_ref: contentRef, products }), {
+    const url = new URL(request.url);
+    const contentRef = url.searchParams.get('content_ref')?.trim() || null;
+    const requestedTimestamp = Number(url.searchParams.get('timestamp_ms'));
+    const remote = await readRemoteConfig(env);
+    const roster = contentRef ? remote.rosters[contentRef] : undefined;
+    const fallback = descriptionProductsFor(contentRef);
+    let products: RemoteRosterProduct[] = roster && !roster.disabled
+      ? roster.products
+      : fallback.map((product) => ({ ...product, id: product.destination, description_only: true, campaign_id: 'quince-dana' }));
+    products = products.filter((product) => !product.campaign_id || remote.campaigns[product.campaign_id]?.enabled !== false);
+    let timedFallback = false;
+    if (Number.isFinite(requestedTimestamp) && products.some((product) => product.start_ms !== undefined || product.end_ms !== undefined)) {
+      const timed = products.filter((product) => (product.start_ms === undefined || requestedTimestamp >= product.start_ms)
+        && (product.end_ms === undefined || requestedTimestamp <= product.end_ms));
+      if (timed.length) products = timed;
+      else timedFallback = true;
+    }
+    return new Response(JSON.stringify({
+      content_ref: contentRef,
+      config_version: remote.schema_version,
+      fallback: timedFallback,
+      products,
+    }), {
       status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60' },
     });
   }
   if (request.method === 'GET' && path === '/pilot/quince-dana') {
@@ -2458,12 +2494,35 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     });
   }
   if (request.method === 'GET' && path === '/alpha/status') {
-    if (!alphaInviteRequired(env)) return jsonResponse({ required: false, active: true, ui_config: uiConfig });
+    const remote = await readRemoteConfig(env);
+    const uiConfigResponse = {
+      version: remote.loading.version,
+      loading_remarks: remote.loading.loading_remarks,
+      discovery_percent: remote.loading.discovery_percent,
+      rotation_ms: remote.loading.rotation_ms,
+    };
+    const control = {
+      config_version: remote.schema_version,
+      min_supported_extension_version: remote.min_supported_extension_version,
+      emergency_inference_disabled: remote.emergency_inference_disabled,
+    };
+    if (!alphaInviteRequired(env)) return jsonResponse({ required: false, active: true, ui_config: uiConfigResponse, ...control });
     const active = await authorizeAlphaRequest(env, request);
-    return jsonResponse({ required: true, active, ui_config: uiConfig });
+    return jsonResponse({ required: true, active, ui_config: uiConfigResponse, ...control });
   }
   if (request.method === 'GET' && path === '/admin/status') {
     return jsonResponse(await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? ''));
+  }
+  if (request.method === 'GET' && path === '/admin/remote-config') {
+    const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
+    if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
+    return jsonResponse({ config: await readRemoteConfig(env) });
+  }
+  if (request.method === 'GET' && path === '/admin/campaign-report') {
+    const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
+    if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const events = await verifiedLedgerRequest<{ events?: Record<string, number> }>(env, '/remote/events/get', {}).catch(() => null);
+    return jsonResponse({ events: events?.events ?? {} });
   }
   if (request.method === 'GET' && path === '/admin/learning-loop/report') {
     const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
@@ -2675,6 +2734,80 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       outcome_keys: output && typeof output === 'object' ? Object.keys(output as object).slice(0, 12) : [],
       raw: output && typeof output === 'object' ? JSON.stringify(output).slice(0, 2000) : null,
       reserved_neurons: reservationFor(body.model), committed_neurons: actual, day: reservation.day });
+  }
+
+  if (request.method === 'POST' && path === '/campaign-event') {
+    const body = await request.json().catch(() => null) as { campaign_id?: unknown; video_id?: unknown; product_id?: unknown; event_type?: unknown; qa?: unknown } | null;
+    if (!body || typeof body.campaign_id !== 'string' || typeof body.video_id !== 'string' || typeof body.event_type !== 'string'
+        || body.campaign_id.length > 120 || body.video_id.length > 160 || body.event_type.length > 60) {
+      return jsonResponse({ error: 'Invalid campaign event' }, 400);
+    }
+    const remote = await readRemoteConfig(env);
+    const campaign = remote.campaigns[body.campaign_id];
+    if (campaign && campaign.enabled === false) return jsonResponse({ accepted: false, reason: 'CAMPAIGN_DISABLED' });
+    await recordCampaignEvent(env, {
+      campaign_id: body.campaign_id,
+      video_id: body.video_id,
+      product_id: typeof body.product_id === 'string' ? body.product_id.slice(0, 180) : null,
+      event_type: body.event_type,
+      qa: body.qa === true,
+    }).catch(() => null);
+    return jsonResponse({ accepted: true });
+  }
+  if (request.method === 'POST' && path === '/admin/remote-config') {
+    const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
+    if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body || typeof body.action !== 'string') return jsonResponse({ error: 'action required' }, 400);
+    const config = await readRemoteConfig(env);
+    const now = new Date().toISOString();
+    try {
+      const action = body.action;
+      if (action === 'put_config') {
+        if (!validateRemoteConfig(body.config)) return jsonResponse({ error: 'Invalid remote config' }, 400);
+        await writeRemoteConfig(env, body.config as RemoteConfig);
+        return jsonResponse({ accepted: true });
+      } else if (action === 'put_roster') {
+        const contentRef = typeof body.content_ref === 'string' ? body.content_ref.trim() : '';
+        if (!contentRef || !Array.isArray(body.products)) return jsonResponse({ error: 'content_ref and products required' }, 400);
+        config.rosters[contentRef] = { products: body.products as RemoteRosterProduct[], disabled: body.disabled === true, updated_at: now };
+      } else if (action === 'disable_roster') {
+        const contentRef = typeof body.content_ref === 'string' ? body.content_ref.trim() : '';
+        if (!contentRef || !config.rosters[contentRef]) return jsonResponse({ error: 'Roster not found' }, 404);
+        config.rosters[contentRef] = { ...config.rosters[contentRef], disabled: true, updated_at: now };
+      } else if (action === 'remove_roster') {
+        const contentRef = typeof body.content_ref === 'string' ? body.content_ref.trim() : '';
+        if (!contentRef || !config.rosters[contentRef]) return jsonResponse({ error: 'Roster not found' }, 404);
+        delete config.rosters[contentRef];
+      } else if (action === 'put_campaign') {
+        const campaignId = typeof body.campaign_id === 'string' ? body.campaign_id.trim() : '';
+        const contentRef = typeof body.content_ref === 'string' ? body.content_ref.trim() : '';
+        if (!campaignId || !contentRef || typeof body.enabled !== 'boolean') return jsonResponse({ error: 'campaign_id, content_ref and enabled required' }, 400);
+        config.campaigns[campaignId] = { enabled: body.enabled, content_ref: contentRef,
+          product_ids: Array.isArray(body.product_ids) ? body.product_ids.filter((id): id is string => typeof id === 'string') : [], updated_at: now };
+      } else if (action === 'disable_campaign') {
+        const campaignId = typeof body.campaign_id === 'string' ? body.campaign_id.trim() : '';
+        if (!campaignId || !config.campaigns[campaignId]) return jsonResponse({ error: 'Campaign not found' }, 404);
+        config.campaigns[campaignId] = { ...config.campaigns[campaignId], enabled: false, updated_at: now };
+      } else if (action === 'set_loading') {
+        if (!Array.isArray(body.loading_remarks) || !Number.isInteger(body.discovery_percent) || !Number.isInteger(body.rotation_ms)) {
+          return jsonResponse({ error: 'loading_remarks, discovery_percent and rotation_ms required' }, 400);
+        }
+        config.loading = { version: 1, loading_remarks: body.loading_remarks as string[], discovery_percent: body.discovery_percent as number, rotation_ms: body.rotation_ms as number };
+      } else if (action === 'set_controls') {
+        if (typeof body.min_supported_extension_version === 'string') config.min_supported_extension_version = body.min_supported_extension_version;
+        if (typeof body.emergency_inference_disabled === 'boolean') config.emergency_inference_disabled = body.emergency_inference_disabled;
+      } else {
+        return jsonResponse({ error: 'Unknown action' }, 400);
+      }
+      config.updated_at = now;
+      if (!validateRemoteConfig(config)) return jsonResponse({ error: 'Invalid resulting config' }, 400);
+      await writeRemoteConfig(env, config);
+      return jsonResponse({ accepted: true, config });
+    } catch (error) {
+      logSafeError(error);
+      return jsonResponse({ error: 'Remote config unavailable' }, 503);
+    }
   }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Not found' }, 404);
