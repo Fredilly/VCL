@@ -60,12 +60,30 @@ export default defineBackground(() => {
 
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type === 'VCL_DESCRIPTION_PRODUCTS' && typeof message.content_ref === 'string') {
-      void fetch(`https://api.vcl.article6.org/description-products?content_ref=${encodeURIComponent(message.content_ref)}`)
+      const query = new URLSearchParams({ content_ref: message.content_ref });
+      if (typeof message.timestamp_ms === 'number') query.set('timestamp_ms', String(message.timestamp_ms));
+      void fetch(`https://api.vcl.article6.org/description-products?${query}`, { signal: AbortSignal.timeout(1500) })
         .then(async (response) => {
           const payload = await response.json().catch(() => ({ products: [] }));
           sendResponse({ products: Array.isArray(payload?.products) ? payload.products : [] });
         })
         .catch(() => sendResponse({ products: [] }));
+      return true;
+    }
+    if (message?.type === 'VCL_CAMPAIGN_EVENT' && typeof message.campaign_id === 'string' && typeof message.video_id === 'string'
+        && typeof message.event_type === 'string') {
+      void fetch('https://api.vcl.article6.org/campaign-event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campaign_id: message.campaign_id,
+          video_id: message.video_id,
+          product_id: typeof message.product_id === 'string' ? message.product_id : null,
+          event_type: message.event_type,
+          qa: message.qa === true,
+        }),
+      }).then(async (response) => sendResponse({ accepted: response.ok && Boolean((await response.json().catch(() => ({})))?.accepted) }))
+        .catch(() => sendResponse({ accepted: false }));
       return true;
     }
     if (message?.type === 'VCL_ALPHA_STATUS') {
