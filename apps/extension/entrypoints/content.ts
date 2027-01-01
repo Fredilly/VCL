@@ -1190,7 +1190,10 @@ async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, s
 }
 
 async function showSelectionPreview(clientX: number, clientY: number) {
-  const roster = await loadDescriptionProducts(surfaceContext().content_ref);
+  const video = document.querySelector('video');
+  const currentTime = video instanceof HTMLVideoElement && Number.isFinite(video.currentTime) ? video.currentTime : null;
+  const roster = await loadDescriptionProducts(surfaceContext(currentTime ?? undefined).content_ref,
+    currentTime === null ? null : Math.round(currentTime * 1000));
   if (roster.products.length) {
     showDescriptionProducts(roster.products);
     return;
