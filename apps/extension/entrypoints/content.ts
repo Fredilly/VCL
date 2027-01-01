@@ -896,10 +896,6 @@ async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, s
     showRosterUnavailable();
     return;
   }
-  if (roster.products.length) {
-    showDescriptionProducts(roster.products);
-    return;
-  }
   if (remoteInferenceDisabled) {
     showInferenceDisabled();
     return;
@@ -1235,10 +1231,6 @@ async function showSelectionPreview(clientX: number, clientY: number) {
     currentTime === null ? null : Math.round(currentTime * 1000));
   if (roster.unavailable) {
     showRosterUnavailable();
-    return;
-  }
-  if (roster.products.length) {
-    showDescriptionProducts(roster.products);
     return;
   }
   if (remoteInferenceDisabled) {
