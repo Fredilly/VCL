@@ -466,7 +466,7 @@ function curatedCommerceProvider(products: readonly RemoteRosterProduct[]): Name
     result_class: 'RELATED',
     relationship: 'RELATED',
     metadata: { ...(product.brand ? { brand: product.brand } : {}), ...(product.colour ? { color: product.colour } : {}) },
-    provider: 'curated',
+    provider: product.brand ? product.brand.toLowerCase() : 'curated',
   }));
   return { name: 'curated', tier: 'primary', provider: { search: async () => candidates } };
 }
@@ -2499,7 +2499,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
     const fallback = descriptionProductsFor(contentRef);
     let products: RemoteRosterProduct[] = roster
       ? (roster.disabled ? [] : roster.products)
-      : fallback.map((product) => ({ ...product, description_only: true, campaign_id: 'quince-dana' }));
+      : fallback.map((product) => ({ ...product, brand: 'Quince', description_only: true, campaign_id: 'quince-dana' }));
     products = products.filter((product) => !product.campaign_id || remote.campaigns[product.campaign_id]?.enabled !== false);
     let timedFallback = false;
     if (Number.isFinite(requestedTimestamp) && products.some((product) => product.start_ms !== undefined || product.end_ms !== undefined)) {
@@ -4113,7 +4113,7 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const curatedRoster = curatedContentRef ? curatedRemote.rosters[curatedContentRef] : undefined;
       const curatedProducts: readonly RemoteRosterProduct[] = curatedRoster
         ? (curatedRoster.disabled ? [] : curatedRoster.products)
-        : (curatedContentRef ? descriptionProductsFor(curatedContentRef).map((product) => ({ ...product, campaign_id: 'quince-dana', description_only: true })) : []);
+        : (curatedContentRef ? descriptionProductsFor(curatedContentRef).map((product) => ({ ...product, brand: 'Quince', campaign_id: 'quince-dana', description_only: true })) : []);
       const curated = curatedProducts.length ? curatedCommerceProvider(curatedProducts) : null;
       const providers = commerceProviders(env);
       if (curated) providers.unshift(curated);
