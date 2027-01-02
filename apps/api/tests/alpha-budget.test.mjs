@@ -110,3 +110,32 @@ test('stale reserved attempts are released before the next Scoop', async () => {
   assert.equal(allowed.allowed, true);
   assert.equal(db.db.prepare("SELECT status FROM alpha_scoop WHERE event_id = 'stale-event'").get().status, 'abandoned');
 });
+
+const policy = { enabled: true, daily_search_limit: 1, rate_limit_per_minute: 3, daily_inference_budget_usd: 0.5, overrides: {} };
+test('usage policy persists, applies overrides and reverts without resetting counts', async () => {
+  const db = makeDb();
+  const env = envWith(db);
+  const day = '2027-01-02';
+  assert.equal((await mod.usageLimits(env)).limits, null);
+  await mod.usageLimits(env, policy);
+  assert.deepEqual((await mod.usageLimits(envWith(db))).limits, policy);
+  assert.equal((await start(env, 'first', day)).allowed, true);
+  assert.equal((await start(env, 'second', day)).reason, 'daily_scoop_limit');
+  await mod.usageLimits(env, { ...policy, overrides: { '11111111-1111-4111-8111-111111111111': 2 } });
+  assert.equal((await start(env, 'second', day)).allowed, true);
+  assert.equal((await start(env, 'third', day)).reason, 'daily_scoop_limit');
+  await mod.usageLimits(env, { ...policy, enabled: false });
+  assert.equal((await start(env, 'third', day)).allowed, true);
+});
+test('minute and service limits apply to new events', async () => {
+  const env = envWith(makeDb());
+  const day = '2027-01-02';
+  await mod.usageLimits(env, { ...policy, daily_search_limit: 5, rate_limit_per_minute: 1 });
+  assert.equal((await start(env, 'one', day)).allowed, true);
+  assert.equal((await start(env, 'one', day)).allowed, true);
+  assert.equal((await start(env, 'two', day)).reason, 'search_rate_limit');
+  await mod.usageLimits(env, { ...policy, daily_search_limit: 5, daily_inference_budget_usd: 0 });
+  assert.equal((await start(env, 'two', day)).reason, 'pilot_budget_exhausted');
+  for (const bad of [{ enabled: 1 }, { daily_search_limit: -1 }, { overrides: { test: 1 } }, { rate_limit_per_minute: 0.5 }])
+    assert.equal(mod.validUsageLimits({ ...policy, ...bad }), false);
+});

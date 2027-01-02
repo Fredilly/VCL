@@ -14,6 +14,12 @@ async function getInstallId() {
 }
 
 function friendlyError(responseStatus?: number, providerMessage?: string, reason?: string, failureState?: string) {
+  if (responseStatus === 429 && reason === 'daily_scoop_limit')
+    return { error: 'Daily search limit reached. Resets at midnight UTC.', failure_state: 'DAILY_LIMIT', retryable: false };
+  if (responseStatus === 429 && reason === 'search_rate_limit')
+    return { error: 'Search limit reached. Try again in one minute.', failure_state: 'RATE_LIMIT', retryable: true };
+  if (responseStatus === 429 && (reason === 'pilot_budget_exhausted' || reason === 'lifetime_budget_exhausted'))
+    return { error: 'Scoop has reached its service budget. Please try later.', failure_state: 'BUDGET_UNAVAILABLE', retryable: false };
   if (failureState === 'PROVIDER_BLOCKED') {
     return { error: 'Scoop\'s product service is unavailable right now. Try again later.', failure_state: 'PROVIDER_BLOCKED', retryable: false };
   }

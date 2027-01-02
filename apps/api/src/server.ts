@@ -31,7 +31,7 @@ import { applyFeedbackPenalties, fetchDecisionRecords, evidenceFingerprint, feed
 export { FeedbackLedger } from './feedback-ledger.js';
 import { persistAlphaLearning } from './alpha-learning.js';
 import { creatorForContent, makeAttribution, makeCommerceClickRef, recordCommerceClick, verifyAttributionToken } from './commerce-attribution.js';
-import { activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, finishAlphaScoop, startAlphaScoop, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
+import { usageLimits, validUsageLimits, activateAlphaInvite, alphaInviteRequired, authorizeAlphaRequest, createAlphaInvite, finishAlphaScoop, startAlphaScoop, type DurableObjectNamespaceLike as AlphaAccessNamespaceLike } from './alpha-access.js';
 import { lookupVerifiedProductMapping, parseVerifiedProductMappings, verifiedMappingProduct, type VerifiedProductMapping } from './verified-product-mapping.js';
 import { backfillLegacyAdminCanonicalMappings, consolidateCanonicalProducts, durableCanonicalCandidates, durableCanonicalProductIdentity, durableVerifiedMappings, persistAdminVerifiedMapping, persistCanonicalProductIdentity, persistTrustedVpmObservation, revokeAdminVerifiedMapping, type VerifiedProductLedgerNamespaceLike } from './verified-product-ledger.js';
 import { advancingRosterFamiliesCapped, interleaveFamilyRepresentatives, confirmHeadToHead, criticalContradictionKey, keepFamiliesWhole, probableRosterCandidates, rosterFamilyKey, ROSTER_VISUAL_CANDIDATE_LIMIT, selectFamilyRepresentatives, strictVisualOutcome } from './same-video-verified-reuse.js';
@@ -2548,6 +2548,14 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
   if (request.method === 'GET' && path === '/admin/status') {
     return jsonResponse(await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? ''));
   }
+  if (path === '/admin/usage-limits' && (request.method === 'GET' || request.method === 'POST')) {
+    const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
+    if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const value = request.method === 'POST' ? await request.json().catch(() => null) : undefined;
+    if (request.method === 'POST' && !validUsageLimits(value)) return jsonResponse({ error: 'Invalid usage limits' }, 400);
+    const result = await usageLimits(env, value).catch(() => null);
+    return result ? jsonResponse(result) : jsonResponse({ error: 'Usage ledger unavailable' }, 503);
+  }
   if (request.method === 'GET' && path === '/admin/remote-config') {
     const authorized = await authorizeAdminSession(env, request.headers.get('x-scoop-admin-session') ?? '');
     if (!authorized.admin) return jsonResponse({ error: 'Unauthorized' }, 401);
@@ -3176,6 +3184,9 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const scoopInstallId = request.headers.get('x-scoop-install-id') ?? '';
       const budgetDay = new Date().toISOString().slice(0, 10);
       let budgetEventId = '';
+      if (env.ALPHA_ACCESS_LEDGER && env.BENCHMARK_MODE !== 'true' && !/^[a-f0-9-]{36}$/.test(scoopInstallId)) {
+        return jsonResponse({ error: 'Installation ID required' }, 400);
+      }
       if (scoopInstallId) {
         budgetEventId = scoopEventId || crypto.randomUUID();
         const pilot = env.ALPHA_PILOT_MODE === 'true';
@@ -3590,6 +3601,9 @@ export default { async scheduled(_controller: { scheduledTime: number; cron: str
       const description = normalizeObjectDescription(record.description);
       const context = normalizeContext(record.context);
       const contentRef = context?.content_ref ?? null;
+      if (env.ALPHA_ACCESS_LEDGER && env.BENCHMARK_MODE !== 'true' && !/^[a-f0-9-]{36}$/.test(installId)) {
+        return jsonResponse({ error: 'Installation ID required' }, 400);
+      }
       if (installId) {
         const budgetEventId = alphaTelemetry?.event_id || crypto.randomUUID();
         const balance = await startAlphaScoop(env, {
