@@ -7,9 +7,9 @@ import { loadModule } from './helpers/load-ts.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const productsMod = loadModule(resolve(here, '../src/description-products.ts'));
 
-test('Quince video has five description products with direct destinations', () => {
+test('Quince video has 13 description products with direct destinations', () => {
   const products = productsMod.descriptionProductsFor('youtube:e-gL5lGyx6Q');
-  assert.equal(products.length, 5);
+  assert.equal(products.length, 13);
   for (const product of products) {
     assert.ok(product.title.length > 10);
     assert.ok(product.destination.startsWith('https://www.quince.com/'));
