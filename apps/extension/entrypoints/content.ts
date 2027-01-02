@@ -1218,7 +1218,13 @@ async function showAnalysis(result: Extract<FrameCaptureResult, { ok: true }>, s
     scanAnimation?.cancel();
     scanLine.remove();
     const message = document.createElement('div');
-    message.textContent = 'Scoop is temporarily unavailable. Try again in a moment.';
+    const limits = [
+      'Daily search limit reached. Resets at midnight UTC.',
+      'Search limit reached. Try again in one minute.',
+      'Scoop has reached its service budget. Please try later.',
+    ];
+    message.textContent = error instanceof Error && limits.includes(error.message)
+      ? error.message : 'Scoop is temporarily unavailable. Try again in a moment.';
     Object.assign(message.style, { lineHeight: '1.4', opacity: '0.9', marginTop: '10px' });
     panel.appendChild(message);
   }

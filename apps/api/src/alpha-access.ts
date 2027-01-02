@@ -138,6 +138,30 @@ export async function authorizeAlphaRequest(env: AlphaAccessEnv, request: Reques
   return Boolean(result?.authorized);
 }
 
+export type UsageLimits = {
+  enabled: boolean;
+  daily_search_limit: number;
+  rate_limit_per_minute: number;
+  daily_inference_budget_usd: number;
+  overrides: Record<string, number>;
+};
+
+export function validUsageLimits(value: unknown): value is UsageLimits {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as UsageLimits;
+  const count = (n: number) => Number.isInteger(n) && n >= 1 && n <= 10000;
+  return Object.keys(v).length === 5 && typeof v.enabled === 'boolean' &&
+    count(v.daily_search_limit) && count(v.rate_limit_per_minute) &&
+    Number.isFinite(v.daily_inference_budget_usd) && v.daily_inference_budget_usd >= 0 &&
+    v.daily_inference_budget_usd <= 100 && !!v.overrides && typeof v.overrides === 'object' &&
+    !Array.isArray(v.overrides) && Object.keys(v.overrides).length <= 100 &&
+    Object.entries(v.overrides).every(([id, n]) => /^[a-f0-9-]{36}$/.test(id) && count(n));
+}
+
+export function usageLimits(env: AlphaAccessEnv, limits?: UsageLimits) {
+  return ledgerPost<{ limits: UsageLimits | null }>(env, '/usage/config', limits ? { limits } : {});
+}
+
 export async function startAlphaScoop(env: AlphaAccessEnv, input: { installId: string; eventId: string; day: string; limit?: number; maxCostUsd?: number; budgetUsd?: number; lifetimeBudgetUsd?: number }): Promise<{ allowed: boolean; reason?: string; remaining?: number; budget_remaining?: number }> {
   if (!env.ALPHA_ACCESS_LEDGER) return { allowed: true };
   const result = await ledgerPost<{ allowed: boolean; reason?: string; remaining?: number; budget_remaining?: number }>(env, '/scoop/start', {
@@ -179,6 +203,7 @@ export class AlphaAccessLedger {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_alpha_scoop_day ON alpha_scoop(install_id, day);
+      CREATE TABLE IF NOT EXISTS usage_policy (id INTEGER PRIMARY KEY, settings TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS alpha_budget (
         day TEXT PRIMARY KEY,
         reserved_usd REAL NOT NULL,
@@ -217,6 +242,17 @@ export class AlphaAccessLedger {
     const path = new URL(request.url).pathname;
     const body = await request.json() as Record<string, unknown>;
     const installId = typeof body.install_id === 'string' ? body.install_id : '';
+    const policy = (): UsageLimits | null => {
+      const row = this.rows('SELECT settings FROM usage_policy WHERE id = 1')[0];
+      return row ? JSON.parse(String(row.settings)) : null;
+    };
+    if (path === '/usage/config') {
+      if ('limits' in body) {
+        if (!validUsageLimits(body.limits)) return Response.json({ error: 'Invalid limits' }, { status: 400 });
+        this.sql.exec('INSERT OR REPLACE INTO usage_policy(id, settings) VALUES (1, ?)', JSON.stringify(body.limits));
+      }
+      return Response.json({ limits: policy() });
+    }
     if (path === '/scoop/start' || path === '/scoop/finish') {
       if (!/^[a-f0-9-]{36}$/i.test(installId)) return Response.json({ allowed: false, reason: 'invalid_install' }, { status: 400 });
       const eventId = typeof body.event_id === 'string' ? body.event_id.slice(0, 120) : '';
@@ -224,16 +260,30 @@ export class AlphaAccessLedger {
       if (!eventId || !day) return Response.json({ allowed: false, reason: 'invalid_request' }, { status: 400 });
       if (path === '/scoop/start') {
         this.releaseStaleReservations();
-        const limit = Math.max(1, Math.min(20, Number(body.limit) || 3));
+        const settings = policy();
+        const active = settings?.enabled ? settings : null;
+        const limit = active ? (active.overrides[installId] ?? active.daily_search_limit)
+          : Math.max(1, Math.min(20, Number(body.limit) || 3));
         const maxCost = Math.max(0, Math.min(1, Number(body.max_cost_usd) || 0.12));
-        const existing = this.rows('SELECT status FROM alpha_scoop WHERE event_id = ? LIMIT 1', eventId)[0];
+        const existing = this.rows('SELECT status, install_id, day FROM alpha_scoop WHERE event_id = ? LIMIT 1', eventId)[0];
+        if (existing && (existing.install_id !== installId || existing.day !== day)) {
+          return Response.json({ allowed: false, reason: 'invalid_event' });
+        }
         if (existing) return Response.json({ allowed: true, duplicate: true });
         const used = Number(this.rows("SELECT COUNT(*) AS count FROM alpha_scoop WHERE install_id = ? AND day = ? AND status != 'abandoned' AND reserved_usd >= 0.02", installId, day)[0]?.count ?? 0);
         if (used >= limit) return Response.json({ allowed: false, reason: 'daily_scoop_limit', remaining: 0 });
+        if (active) {
+          // Count admitted full searches. Locate previews do not consume a search.
+          const since = new Date(Date.now() - 60000).toISOString();
+          const recent = this.rows("SELECT COUNT(*) AS count FROM alpha_scoop WHERE install_id = ? AND day = ? AND status != 'abandoned' AND reserved_usd >= 0.02 AND created_at > ?", installId, day, since)[0];
+          if (Number(recent?.count ?? 0) >= active.rate_limit_per_minute) {
+            return Response.json({ allowed: false, reason: 'search_rate_limit' });
+          }
+        }
         const budget = this.rows('SELECT reserved_usd, spent_usd FROM alpha_budget WHERE day = ? LIMIT 1', day)[0];
         const reserved = Number(budget?.reserved_usd ?? 0);
         const spent = Number(budget?.spent_usd ?? 0);
-        const budgetLimit = Math.max(0, Math.min(100, Number(body.budget_usd) || 0.5));
+        const budgetLimit = Math.max(0, Math.min(active?.daily_inference_budget_usd ?? 100, Number(body.budget_usd) || 0.5));
         if (spent + reserved + maxCost > budgetLimit) return Response.json({ allowed: false, reason: 'pilot_budget_exhausted', remaining: Math.max(0, budgetLimit - spent - reserved) });
         const lifetimeBudget = Math.max(0, Math.min(100, Number(body.lifetime_budget_usd) || 1.0));
         const lifetime = this.rows('SELECT reserved_usd, spent_usd FROM alpha_budget WHERE day = ? LIMIT 1', '__lifetime__')[0];
